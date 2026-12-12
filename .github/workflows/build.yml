@@ -1,4 +1,4 @@
-name: Build Yuna Live2D OS v3.5.3
+name: Build Yuna Live2D OS v3.5.4
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Yuna Live2D OS v3.5.3 APK
+    name: Build Yuna Live2D OS v3.5.4 APK
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
@@ -52,7 +52,7 @@ jobs:
               last_err = None
               for attempt in range(retries):
                   try:
-                      req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YunaBuilder/3.5.3"})
+                      req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YunaBuilder/3.5.4"})
                       with urllib.request.urlopen(req, timeout=30) as r:
                           data = r.read()
                       with open(dest, "wb") as f:
@@ -178,8 +178,8 @@ jobs:
                   applicationId = "com.yuna.live2dos"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 7
-                  versionName = "3.5.3"
+                  versionCode = 8
+                  versionName = "3.5.4"
               }
 
               buildTypes {
@@ -272,7 +272,7 @@ jobs:
 
                   <service
                       android:name=".YunaAccessibilityService"
-                      android:label="Yuna OS — To'liq Ekran va Boshqaruv"
+                      android:label="@string/accessibility_service_label"
                       android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
                       android:exported="true">
                       <intent-filter>
@@ -285,8 +285,8 @@ jobs:
 
                   <service
                       android:name=".YunaNotificationService"
-                      android:label="Yuna OS — Bildirishnomalar Ongi"
-                      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+                      android:label="@string/notification_service_label"
+                      :permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
                       android:exported="true">
                       <intent-filter>
                           <action android:name="android.service.notification.NotificationListenerService" />
@@ -297,8 +297,9 @@ jobs:
           EOF
 
           cat > app/src/main/res/values/styles.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+              <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
                   <item name="android:statusBarColor">#0B0E17</item>
                   <item name="android:navigationBarColor">#0B0E17</item>
                   <item name="android:windowBackground">#0B0E17</item>
@@ -307,13 +308,17 @@ jobs:
           EOF
 
           cat > app/src/main/res/values/strings.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <string name="app_name">Yuna Live2D OS</string>
-              <string name="accessibility_description">Yuna ekran ustida oynalarni to'liq ko'rishi, har qanday ilovani boshqarishi va oynalar ustiga qo'nishi uchun kerak.</string>
+              <string name="accessibility_service_label">Yuna OS — To\'liq Ekran va Boshqaruv</string>
+              <string name="notification_service_label">Yuna OS — Bildirishnomalar Ongi</string>
+              <string name="accessibility_description">Yuna ekran ustida oynalarni to\'liq ko\'rishi, har qanday ilovani boshqarishi va oynalar ustiga qo\'nishi uchun kerak.</string>
           </resources>
           EOF
 
           cat > app/src/main/res/xml/yuna_accessibility_service.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
           <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
               android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged|typeWindowContentChanged|typeViewFocused|typeNotificationStateChanged"
               android:accessibilityFeedbackType="feedbackGeneric"
@@ -553,7 +558,7 @@ jobs:
                   setContentView(scroll)
 
                   root.addView(TextView(this).apply {
-                      text = "Yuna Live2D OS v3.5.3"
+                      text = "Yuna Live2D OS v3.5.4"
                       textSize = 25f
                       typeface = Typeface.DEFAULT_BOLD
                       setTextColor(Color.WHITE)
@@ -1748,7 +1753,7 @@ jobs:
                       .put(JSONObject().put("role", "system").put("content", sys))
                       .put(JSONObject().put("role", "user").put("content", prompt))
                   val body = JSONObject().put("model", GROQ_FAST).put("messages", msgs).put("temperature", 0.9).put("max_tokens", 180)
-                  val res = post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.3"), body)
+                  val res = post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.4"), body)
                   res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
               }
 
@@ -1757,7 +1762,7 @@ jobs:
                       .put(JSONObject().put("role", "system").put("content", sys))
                       .put(JSONObject().put("role", "user").put("content", prompt))
                   val body = JSONObject().put("model", "local-model").put("messages", msgs).put("temperature", 0.85).put("max_tokens", 180)
-                  val res = post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.3"), body)
+                  val res = post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.4"), body)
                   res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
               }
 
@@ -1806,7 +1811,7 @@ jobs:
                       val body = JSONObject().put("model", GROQ_SMART).put("messages", msgs)
                           .put("tools", openAiTools()).put("tool_choice", "auto").put("temperature", 0.55).put("max_tokens", 1_200)
                       val res = withContext(Dispatchers.IO) {
-                          post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.3"), body)
+                          post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.4"), body)
                       }
                       val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                           ?: throw IllegalStateException("Groq xatosi")
@@ -1836,7 +1841,7 @@ jobs:
                       val body = JSONObject().put("model", "local-model").put("messages", msgs)
                           .put("tools", openAiTools()).put("temperature", 0.5).put("max_tokens", 700)
                       val res = withContext(Dispatchers.IO) {
-                          post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.3"), body)
+                          post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.4"), body)
                       }
                       val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                           ?: throw IllegalStateException("Local LLM xatosi")
@@ -2024,7 +2029,7 @@ jobs:
                       requestMethod = method.uppercase()
                       connectTimeout = 12_000
                       readTimeout = 20_000
-                      setRequestProperty("User-Agent", "Mozilla/5.0 YunaAgent/3.5.3")
+                      setRequestProperty("User-Agent", "Mozilla/5.0 YunaAgent/3.5.4")
                       if (bodyStr.isNotBlank() && requestMethod != "GET") {
                           doOutput = true
                           setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -2392,7 +2397,7 @@ jobs:
                   )
                   val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
                       .setSmallIcon(android.R.drawable.ic_dialog_info)
-                      .setContentTitle("Yuna Live2D OS v3.5.3")
+                      .setContentTitle("Yuna Live2D OS v3.5.4")
                       .setContentText("Yuna gibrid AI ongi bilan faol ishlayapti")
                       .setOngoing(true)
                       .addAction(android.R.drawable.ic_media_pause, "To'xtatish", stopPi)
@@ -3353,6 +3358,6 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Yuna-Live2D-OS-v3.5.3-APK
+          name: Yuna-Live2D-OS-v3.5.4-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
