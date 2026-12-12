@@ -1,4 +1,4 @@
-name: Build Yuna Live2D OS v3.5.1
+name: Build Yuna Live2D OS v3.5.2
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Yuna Live2D OS v3.5.1 APK
+    name: Build Yuna Live2D OS v3.5.2 APK
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
@@ -26,11 +26,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses
+        shell: bash
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
       - name: Set up Gradle 8.7
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
@@ -39,28 +41,46 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, os, urllib.request, urllib.parse
+          import json, os, time, urllib.request, urllib.parse
 
           ASSETS = "app/src/main/assets"
           os.makedirs(f"{ASSETS}/live2d/hiyori", exist_ok=True)
           os.makedirs(f"{ASSETS}/live2d/haru", exist_ok=True)
 
-          def fetch(url, dest):
+          def fetch(url, dest, retries=3):
               os.makedirs(os.path.dirname(dest), exist_ok=True)
-              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YunaBuilder/3.5.1"})
-              with urllib.request.urlopen(req, timeout=30) as r:
-                  data = r.read()
-              with open(dest, "wb") as f:
-                  f.write(data)
-              print(f"OK: {dest} ({len(data)} bytes)")
-              return data
+              last_err = None
+              for attempt in range(retries):
+                  try:
+                      req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YunaBuilder/3.5.2"})
+                      with urllib.request.urlopen(req, timeout=30) as r:
+                          data = r.read()
+                      with open(dest, "wb") as f:
+                          f.write(data)
+                      print(f"OK: {dest} ({len(data)} bytes)")
+                      return data
+                  except Exception as e:
+                      last_err = e
+                      time.sleep(1.5)
+              raise RuntimeError(f"Failed {url}: {last_err}")
 
           fetch("https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js", f"{ASSETS}/pixi.min.js")
           fetch("https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js", f"{ASSETS}/cubism4.min.js")
           fetch("https://cdn.jsdelivr.net/npm/live2dcubismcore@1.0.2/live2dcubismcore.min.js", f"{ASSETS}/live2dcubismcore.min.js")
 
-          def download_model(base_url, model_json_name, target_dir):
-              raw = fetch(f"{base_url}/{model_json_name}", f"{target_dir}/model3.json")
+          def download_model(candidates, target_dir):
+              raw = None
+              chosen_base = None
+              for base_url, json_name in candidates:
+                  try:
+                      raw = fetch(f"{base_url}/{json_name}", f"{target_dir}/model3.json", retries=2)
+                      chosen_base = base_url
+                      break
+                  except Exception as e:
+                      print(f"Fallback trying next candidate after {json_name}: {e}")
+              if raw is None or chosen_base is None:
+                  raise RuntimeError(f"Could not download model into {target_dir}")
+
               meta = json.loads(raw.decode("utf-8"))
               refs = meta.get("FileReferences", {})
               rel_files = set()
@@ -80,18 +100,23 @@ jobs:
               for rel in sorted(rel_files):
                   encoded = "/".join(urllib.parse.quote(p) for p in rel.split("/"))
                   try:
-                      fetch(f"{base_url}/{encoded}", f"{target_dir}/{rel}")
+                      fetch(f"{chosen_base}/{encoded}", f"{target_dir}/{rel}", retries=2)
                   except Exception as e:
                       print(f"WARN optional asset {rel}: {e}")
 
           download_model(
-              "https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@0.4.0/test/assets/hiyori",
-              "hiyori_free_t06.model3.json",
+              [
+                  ("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@0.4.0/test/assets/hiyori", "hiyori_free_t06.model3.json"),
+                  ("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display/test/assets/hiyori", "hiyori_free_t06.model3.json"),
+                  ("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display/test/assets/hiyori", "hiyori.model3.json"),
+              ],
               f"{ASSETS}/live2d/hiyori"
           )
           download_model(
-              "https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@0.4.0/test/assets/haru",
-              "haru_greeter_t03.model3.json",
+              [
+                  ("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@0.4.0/test/assets/haru", "haru_greeter_t03.model3.json"),
+                  ("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display/test/assets/haru", "haru_greeter_t03.model3.json"),
+              ],
               f"{ASSETS}/live2d/haru"
           )
           PY
@@ -151,8 +176,8 @@ jobs:
                   applicationId = "com.yuna.live2dos"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 5
-                  versionName = "3.5.1"
+                  versionCode = 6
+                  versionName = "3.5.2"
               }
 
               buildTypes {
@@ -526,7 +551,7 @@ jobs:
                   setContentView(scroll)
 
                   root.addView(TextView(this).apply {
-                      text = "Yuna Live2D OS v3.5.1"
+                      text = "Yuna Live2D OS v3.5.2"
                       textSize = 25f
                       typeface = Typeface.DEFAULT_BOLD
                       setTextColor(Color.WHITE)
@@ -1721,7 +1746,7 @@ jobs:
                       .put(JSONObject().put("role", "system").put("content", sys))
                       .put(JSONObject().put("role", "user").put("content", prompt))
                   val body = JSONObject().put("model", GROQ_FAST).put("messages", msgs).put("temperature", 0.9).put("max_tokens", 180)
-                  val res = post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.1"), body)
+                  val res = post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.2"), body)
                   res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
               }
 
@@ -1730,7 +1755,7 @@ jobs:
                       .put(JSONObject().put("role", "system").put("content", sys))
                       .put(JSONObject().put("role", "user").put("content", prompt))
                   val body = JSONObject().put("model", "local-model").put("messages", msgs).put("temperature", 0.85).put("max_tokens", 180)
-                  val res = post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.1"), body)
+                  val res = post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.2"), body)
                   res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
               }
 
@@ -1779,7 +1804,7 @@ jobs:
                       val body = JSONObject().put("model", GROQ_SMART).put("messages", msgs)
                           .put("tools", openAiTools()).put("tool_choice", "auto").put("temperature", 0.55).put("max_tokens", 1_200)
                       val res = withContext(Dispatchers.IO) {
-                          post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.1"), body)
+                          post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.2"), body)
                       }
                       val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                           ?: throw IllegalStateException("Groq xatosi")
@@ -1809,7 +1834,7 @@ jobs:
                       val body = JSONObject().put("model", "local-model").put("messages", msgs)
                           .put("tools", openAiTools()).put("temperature", 0.5).put("max_tokens", 700)
                       val res = withContext(Dispatchers.IO) {
-                          post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.1"), body)
+                          post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.2"), body)
                       }
                       val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                           ?: throw IllegalStateException("Local LLM xatosi")
@@ -1997,7 +2022,7 @@ jobs:
                       requestMethod = method.uppercase()
                       connectTimeout = 12_000
                       readTimeout = 20_000
-                      setRequestProperty("User-Agent", "Mozilla/5.0 YunaAgent/3.5.1")
+                      setRequestProperty("User-Agent", "Mozilla/5.0 YunaAgent/3.5.2")
                       if (bodyStr.isNotBlank() && requestMethod != "GET") {
                           doOutput = true
                           setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -2365,7 +2390,7 @@ jobs:
                   )
                   val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
                       .setSmallIcon(android.R.drawable.ic_dialog_info)
-                      .setContentTitle("Yuna Live2D OS v3.5.1")
+                      .setContentTitle("Yuna Live2D OS v3.5.2")
                       .setContentText("Yuna gibrid AI ongi bilan faol ishlayapti")
                       .setOngoing(true)
                       .addAction(android.R.drawable.ic_media_pause, "To'xtatish", stopPi)
@@ -3326,6 +3351,6 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Yuna-Live2D-OS-v3.5.1-APK
+          name: Yuna-Live2D-OS-v3.5.2-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
