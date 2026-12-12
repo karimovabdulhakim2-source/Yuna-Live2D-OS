@@ -1,0 +1,3344 @@
+name: Build Yuna Live2D OS v3.5
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - ".github/workflows/build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Yuna Live2D OS v3.5 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.7"
+
+      - name: Download Live2D Engine and Cubism 4 Anime Models
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse
+
+          ASSETS = "app/src/main/assets"
+          os.makedirs(f"{ASSETS}/live2d/hiyori", exist_ok=True)
+          os.makedirs(f"{ASSETS}/live2d/haru", exist_ok=True)
+
+          def fetch(url, dest):
+              os.makedirs(os.path.dirname(dest), exist_ok=True)
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YunaBuilder/3.5"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  data = r.read()
+              with open(dest, "wb") as f:
+                  f.write(data)
+              print(f"OK: {dest} ({len(data)} bytes)")
+              return data
+
+          fetch("https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js", f"{ASSETS}/pixi.min.js")
+          fetch("https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js", f"{ASSETS}/cubism4.min.js")
+          fetch("https://cdn.jsdelivr.net/npm/live2dcubismcore@1.0.2/live2dcubismcore.min.js", f"{ASSETS}/live2dcubismcore.min.js")
+
+          def download_model(base_url, model_json_name, target_dir):
+              raw = fetch(f"{base_url}/{model_json_name}", f"{target_dir}/model3.json")
+              meta = json.loads(raw.decode("utf-8"))
+              refs = meta.get("FileReferences", {})
+              rel_files = set()
+
+              def collect(node):
+                  if isinstance(node, str):
+                      if any(node.endswith(ext) for ext in (".moc3", ".png", ".json")):
+                          rel_files.add(node)
+                  elif isinstance(node, list):
+                      for item in node:
+                          collect(item)
+                  elif isinstance(node, dict):
+                      for v in node.values():
+                          collect(v)
+
+              collect(refs)
+              for rel in sorted(rel_files):
+                  encoded = "/".join(urllib.parse.quote(p) for p in rel.split("/"))
+                  try:
+                      fetch(f"{base_url}/{encoded}", f"{target_dir}/{rel}")
+                  except Exception as e:
+                      print(f"WARN optional asset {rel}: {e}")
+
+          download_model(
+              "https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@0.4.0/test/assets/hiyori",
+              "hiyori_free_t06.model3.json",
+              f"{ASSETS}/live2d/hiyori"
+          )
+          download_model(
+              "https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@0.4.0/test/assets/haru",
+              "haru_greeter_t03.model3.json",
+              f"{ASSETS}/live2d/haru"
+          )
+          PY
+
+      - name: Generate Complete Android Project Sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/java/com/yuna/live2dos
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/xml
+
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "YunaLive2DOS"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.yuna.live2dos"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.yuna.live2dos"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 4
+                  versionName = "3.5.0"
+              }
+
+              buildTypes {
+                  debug { isMinifyEnabled = false }
+                  release {
+                      isMinifyEnabled = false
+                      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+              buildFeatures { buildConfig = true }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+              implementation("org.json:json:20240303")
+          }
+          EOF
+
+          echo "-keep class com.yuna.live2dos.** { *; }" > app/proguard-rules.pro
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:tools="http://schemas.android.com/tools">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.FLASHLIGHT" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.VIBRATE" />
+              <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+                  tools:ignore="QueryAllPackagesPermission" />
+
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.VIEW" />
+                      <data android:scheme="https" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.speech.RecognitionService" />
+                  </intent>
+              </queries>
+
+              <application
+                  android:allowBackup="true"
+                  android:label="@string/app_name"
+                  android:theme="@style/AppTheme"
+                  android:hardwareAccelerated="true"
+                  android:usesCleartextTraffic="true"
+                  android:supportsRtl="true">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".YunaOverlayService"
+                      android:exported="false"
+                      android:foregroundServiceType="specialUse|microphone">
+                      <property
+                          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                          android:value="Hybrid online and offline autonomous AI desktop companion" />
+                  </service>
+
+                  <service
+                      android:name=".YunaAccessibilityService"
+                      android:label="Yuna OS — To'liq Ekran va Boshqaruv"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/yuna_accessibility_service" />
+                  </service>
+
+                  <service
+                      android:name=".YunaNotificationService"
+                      android:label="Yuna OS — Bildirishnomalar Ongi"
+                      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.service.notification.NotificationListenerService" />
+                      </intent-filter>
+                  </service>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/res/values/styles.xml <<'EOF'
+          <resources>
+              <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+                  <item name="android:statusBarColor">#0B0E17</item>
+                  <item name="android:navigationBarColor">#0B0E17</item>
+                  <item name="android:windowBackground">#0B0E17</item>
+              </style>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <resources>
+              <string name="app_name">Yuna Live2D OS</string>
+              <string name="accessibility_description">Yuna ekran ustida oynalarni to'liq ko'rishi, har qanday ilovani boshqarishi va oynalar ustiga qo'nishi uchun kerak.</string>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/xml/yuna_accessibility_service.xml <<'EOF'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged|typeWindowContentChanged|typeViewFocused|typeNotificationStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews"
+              android:canPerformGestures="true"
+              android:canRetrieveWindowContent="true"
+              android:description="@string/accessibility_description"
+              android:notificationTimeout="80"
+              android:settingsActivity="com.yuna.live2dos.MainActivity" />
+          EOF
+
+          cat > app/src/main/java/com/yuna/live2dos/YunaPrefs.kt <<'EOF'
+          package com.yuna.live2dos
+
+          import android.content.Context
+          import android.content.Intent
+
+          object YunaPrefs {
+              const val ACTION_SETTINGS_CHANGED = "com.yuna.live2dos.SETTINGS_CHANGED"
+              private const val FILE = "yuna_prefs_v35"
+
+              private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+              fun sizeScale(context: Context): Float = prefs(context).getInt("size_scale", 100).coerceIn(40, 160) / 100f
+              fun activeOpacity(context: Context): Float = prefs(context).getInt("active_opacity", 98).coerceIn(25, 100) / 100f
+              fun idleOpacity(context: Context): Float = prefs(context).getInt("idle_opacity", 88).coerceIn(25, 100) / 100f
+              fun modelId(context: Context): String = prefs(context).getString("model_id", "hiyori") ?: "hiyori"
+              fun autonomousWill(context: Context): Boolean = prefs(context).getBoolean("autonomous_will", true)
+              fun voiceReply(context: Context): Boolean = prefs(context).getBoolean("voice_reply", true)
+              fun offlineFallback(context: Context): Boolean = prefs(context).getBoolean("offline_fallback", true)
+              fun localLlmUrl(context: Context): String = prefs(context).getString(
+                  "local_llm_url",
+                  "http://127.0.0.1:8080/v1/chat/completions"
+              ) ?: "http://127.0.0.1:8080/v1/chat/completions"
+
+              fun personaName(context: Context): String = prefs(context).getString("persona_name", "Yuna") ?: "Yuna"
+              fun personaStyle(context: Context): String = prefs(context).getString(
+                  "persona_style",
+                  "16-17 yoshli o'ta aqlli, erkin fikrlovchi, hazilkash, biroz kinoyali, sodiq va har qanday vazifani uddalaydigan raqamli hamroh"
+              ) ?: "o'ta aqlli, erkin fikrlovchi, hazilkash hamroh"
+
+              fun setSizeScale(context: Context, value: Int) = prefs(context).edit().putInt("size_scale", value.coerceIn(40, 160)).apply()
+              fun setActiveOpacity(context: Context, value: Int) = prefs(context).edit().putInt("active_opacity", value.coerceIn(25, 100)).apply()
+              fun setIdleOpacity(context: Context, value: Int) = prefs(context).edit().putInt("idle_opacity", value.coerceIn(25, 100)).apply()
+              fun setModelId(context: Context, id: String) = prefs(context).edit().putString("model_id", id).apply()
+              fun setAutonomousWill(context: Context, v: Boolean) = prefs(context).edit().putBoolean("autonomous_will", v).apply()
+              fun setVoiceReply(context: Context, v: Boolean) = prefs(context).edit().putBoolean("voice_reply", v).apply()
+              fun setOfflineFallback(context: Context, v: Boolean) = prefs(context).edit().putBoolean("offline_fallback", v).apply()
+              fun setLocalLlmUrl(context: Context, url: String) {
+                  val clean = url.trim().ifBlank { "http://127.0.0.1:8080/v1/chat/completions" }
+                  prefs(context).edit().putString("local_llm_url", clean).apply()
+              }
+
+              fun setPersona(context: Context, name: String, style: String) {
+                  prefs(context).edit()
+                      .putString("persona_name", name.trim().take(32).ifBlank { "Yuna" })
+                      .putString("persona_style", style.trim().take(320).ifBlank { "aqlli va erkin hamroh" })
+                      .apply()
+              }
+
+              fun notifyChanged(context: Context) {
+                  context.sendBroadcast(Intent(ACTION_SETTINGS_CHANGED).setPackage(context.packageName))
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/yuna/live2dos/YunaSecureStore.kt <<'EOF'
+          package com.yuna.live2dos
+
+          import android.content.Context
+          import android.security.keystore.KeyGenParameterSpec
+          import android.security.keystore.KeyProperties
+          import android.util.Base64
+          import java.security.KeyStore
+          import javax.crypto.Cipher
+          import javax.crypto.KeyGenerator
+          import javax.crypto.SecretKey
+          import javax.crypto.spec.GCMParameterSpec
+
+          object YunaSecureStore {
+              private const val PREFS = "yuna_secrets_v35"
+              private const val KEY_ALIAS = "yuna_aes_gcm_key_v35"
+              private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+              private fun secretKey(): SecretKey {
+                  val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                  val existing = store.getKey(KEY_ALIAS, null) as? SecretKey
+                  if (existing != null) return existing
+                  val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+                  generator.init(
+                      KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                          .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                          .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                          .setRandomizedEncryptionRequired(true)
+                          .build()
+                  )
+                  return generator.generateKey()
+              }
+
+              fun put(context: Context, name: String, value: String) {
+                  if (value.isBlank()) {
+                      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(name).apply()
+                      return
+                  }
+                  val cipher = Cipher.getInstance(TRANSFORMATION)
+                  cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+                  val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+                  val encoded = Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
+                  context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(name, encoded).apply()
+              }
+
+              fun get(context: Context, name: String): String? {
+                  val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(name, null) ?: return null
+                  return try {
+                      val combined = Base64.decode(encoded, Base64.NO_WRAP)
+                      if (combined.size <= 12) return null
+                      val cipher = Cipher.getInstance(TRANSFORMATION)
+                      cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, combined.copyOfRange(0, 12)))
+                      String(cipher.doFinal(combined.copyOfRange(12, combined.size)), Charsets.UTF_8)
+                  } catch (_: Exception) {
+                      null
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/yuna/live2dos/YunaNotificationService.kt <<'EOF'
+          package com.yuna.live2dos
+
+          import android.service.notification.NotificationListenerService
+          import android.service.notification.StatusBarNotification
+          import java.time.LocalTime
+          import java.time.format.DateTimeFormatter
+
+          class YunaNotificationService : NotificationListenerService() {
+              companion object {
+                  @Volatile var instance: YunaNotificationService? = null
+                      private set
+                  private val recentNotifs = ArrayDeque<String>()
+
+                  fun getRecentNotifications(limit: Int = 8): List<String> = synchronized(recentNotifs) {
+                      recentNotifs.toList().takeLast(limit)
+                  }
+              }
+
+              override fun onListenerConnected() {
+                  super.onListenerConnected()
+                  instance = this
+              }
+
+              override fun onListenerDisconnected() {
+                  if (instance === this) instance = null
+                  super.onListenerDisconnected()
+              }
+
+              override fun onNotificationPosted(sbn: StatusBarNotification?) {
+                  if (sbn == null || sbn.packageName == packageName || sbn.isOngoing) return
+                  val extras = sbn.notification?.extras ?: return
+                  val title = extras.getCharSequence("android.title")?.toString().orEmpty().trim()
+                  val text = extras.getCharSequence("android.text")?.toString().orEmpty().trim()
+                  if (title.isBlank() && text.isBlank()) return
+
+                  val appName = try {
+                      packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
+                  } catch (_: Exception) {
+                      sbn.packageName.substringAfterLast('.')
+                  }
+                  val time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+                  val summary = "[$time] $appName: $title — $text".take(180)
+                  synchronized(recentNotifs) {
+                      recentNotifs.addLast(summary)
+                      while (recentNotifs.size > 20) recentNotifs.removeFirst()
+                  }
+                  YunaOverlayService.instance?.onNotificationArrived(summary)
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/yuna/live2dos/MainActivity.kt <<'EOF'
+          package com.yuna.live2dos
+
+          import android.Manifest
+          import android.app.Activity
+          import android.content.ComponentName
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.text.InputType
+          import android.view.ViewGroup
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.SeekBar
+          import android.widget.Space
+          import android.widget.Switch
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.core.content.ContextCompat
+
+          class MainActivity : Activity() {
+              private lateinit var statusText: TextView
+              private lateinit var geminiField: EditText
+              private lateinit var groqField: EditText
+              private lateinit var localUrlField: EditText
+              private lateinit var nameField: EditText
+              private lateinit var styleField: EditText
+              private lateinit var skillsPreview: TextView
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  buildUi()
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  if (::statusText.isInitialized) updateStatus()
+                  if (::skillsPreview.isInitialized) refreshBrainStats()
+              }
+
+              private fun buildUi() {
+                  val scroll = ScrollView(this).apply {
+                      setBackgroundColor(Color.parseColor("#0B0E17"))
+                      isFillViewport = true
+                  }
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(18), dp(22), dp(18), dp(34))
+                  }
+                  scroll.addView(root)
+                  setContentView(scroll)
+
+                  root.addView(TextView(this).apply {
+                      text = "Yuna Live2D OS v3.5"
+                      textSize = 25f
+                      typeface = Typeface.DEFAULT_BOLD
+                      setTextColor(Color.WHITE)
+                  })
+                  addLabel(root, "Gibrid Miyya (Online Cloud + Local LLM + Ichki Oflayn Ong)", 13f, "#8E9BC3")
+                  addSpace(root, 14)
+
+                  val controlCard = card(root)
+                  addHeading(controlCard, "1. Boshqaruv va To'liq Ruxsatlar")
+                  statusText = addLabel(controlCard, "Holat tekshirilmoqda...", 13f, "#A6B4D8")
+                  addBtn(controlCard, "▶ Yunani ishga tushirish", "#5B6CFF") { startYuna() }
+                  addBtn(controlCard, "⏹ Yunani to'xtatish", "#262E46") {
+                      stopService(Intent(this, YunaOverlayService::class.java))
+                      Toast.makeText(this, "Yuna to'xtatildi", Toast.LENGTH_SHORT).show()
+                  }
+                  addBtn(controlCard, "1-ruxsat: Ekran ustida ko'rinish (Overlay)", "#1A2033") {
+                      startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                  }
+                  addBtn(controlCard, "2-ruxsat: Accessibility (To'liq Ekran va Boshqaruv)", "#1A2033") {
+                      startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                  }
+                  addBtn(controlCard, "3-ruxsat: Bildirishnomalarni o'qish (Ixtiyoriy)", "#1A2033") {
+                      startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                  }
+                  addBtn(controlCard, "4-ruxsat: Mikrofon va Fonar", "#1A2033") { requestPerms() }
+
+                  addSpace(root, 14)
+                  val brainCard = card(root)
+                  addHeading(brainCard, "2. Gibrid AI Miyyasi (Online + Offline)")
+                  geminiField = addInput(brainCard, "Gemini API kaliti (AIza... yoki AQ....)", true)
+                  groqField = addInput(brainCard, "Groq API kaliti (gsk_...)", true)
+                  localUrlField = addInput(brainCard, "Local LLM Server URL (Termux / llama.cpp)", false, YunaPrefs.localLlmUrl(this))
+                  addBtn(brainCard, "Miyya sozlamalari va kalitlarni saqlash", "#5B6CFF") {
+                      val g = geminiField.text.toString().trim()
+                      val q = groqField.text.toString().trim()
+                      if (g.isNotBlank()) YunaSecureStore.put(this, "gemini", g)
+                      if (q.isNotBlank()) YunaSecureStore.put(this, "groq", q)
+                      YunaPrefs.setLocalLlmUrl(this, localUrlField.text.toString())
+                      geminiField.setText("")
+                      groqField.setText("")
+                      Toast.makeText(this, "Miyya sozlamalari saqlandi!", Toast.LENGTH_SHORT).show()
+                  }
+                  addSwitch(brainCard, "Oflayn Gibrid Miyya (Internetsiz ham ishlash)", YunaPrefs.offlineFallback(this)) {
+                      YunaPrefs.setOfflineFallback(this, it)
+                      YunaPrefs.notifyChanged(this)
+                  }
+                  addSwitch(brainCard, "Mustaqil Ong (O'zi fikrlab harakat qilish)", YunaPrefs.autonomousWill(this)) {
+                      YunaPrefs.setAutonomousWill(this, it)
+                      YunaPrefs.notifyChanged(this)
+                  }
+                  addSwitch(brainCard, "Ovozli javob (TTS + Lab harakati)", YunaPrefs.voiceReply(this)) {
+                      YunaPrefs.setVoiceReply(this, it)
+                      YunaPrefs.notifyChanged(this)
+                  }
+                  skillsPreview = addLabel(brainCard, "O'rgangan ko'nikmalar: 0 ta", 12.5f, "#7CE8A6")
+                  addBtn(brainCard, "🧠 Yuna o'rgangan ko'nikmalarni tozalash", "#262E46") {
+                      YunaBrain.clearSkills(this)
+                      refreshBrainStats()
+                      Toast.makeText(this, "Ko'nikmalar xotirasi tozalandi", Toast.LENGTH_SHORT).show()
+                  }
+
+                  addSpace(root, 14)
+                  val lookCard = card(root)
+                  addHeading(lookCard, "3. Personaj va O'lcham")
+                  val modelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  val hiyoriBtn = miniBtn("Hiyori (Cubism 4)", if (YunaPrefs.modelId(this) == "hiyori") "#5B6CFF" else "#21283E")
+                  val haruBtn = miniBtn("Haru (Cubism 4)", if (YunaPrefs.modelId(this) == "haru") "#5B6CFF" else "#21283E")
+                  hiyoriBtn.setOnClickListener {
+                      YunaPrefs.setModelId(this, "hiyori")
+                      YunaPrefs.notifyChanged(this)
+                      hiyoriBtn.background = pillBg("#5B6CFF")
+                      haruBtn.background = pillBg("#21283E")
+                  }
+                  haruBtn.setOnClickListener {
+                      YunaPrefs.setModelId(this, "haru")
+                      YunaPrefs.notifyChanged(this)
+                      haruBtn.background = pillBg("#5B6CFF")
+                      hiyoriBtn.background = pillBg("#21283E")
+                  }
+                  modelRow.addView(hiyoriBtn, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(6) })
+                  modelRow.addView(haruBtn, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6) })
+                  lookCard.addView(modelRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                      topMargin = dp(4)
+                      bottomMargin = dp(8)
+                  })
+
+                  addSlider(lookCard, "O'lcham (2 barmoq bilan pinch ham ishlaydi)", 40, 160, (YunaPrefs.sizeScale(this) * 100).toInt(), "%") {
+                      YunaPrefs.setSizeScale(this, it)
+                      YunaPrefs.notifyChanged(this)
+                  }
+                  addSlider(lookCard, "Faol tiniqlik", 25, 100, (YunaPrefs.activeOpacity(this) * 100).toInt(), "%") {
+                      YunaPrefs.setActiveOpacity(this, it)
+                      YunaPrefs.notifyChanged(this)
+                  }
+                  addSlider(lookCard, "Tinch tiniqlik", 25, 100, (YunaPrefs.idleOpacity(this) * 100).toInt(), "%") {
+                      YunaPrefs.setIdleOpacity(this, it)
+                      YunaPrefs.notifyChanged(this)
+                  }
+
+                  addSpace(root, 14)
+                  val personaCard = card(root)
+                  addHeading(personaCard, "4. Shaxsiyat")
+                  nameField = addInput(personaCard, "Ismi", false, YunaPrefs.personaName(this))
+                  styleField = addInput(personaCard, "Xarakteri", false, YunaPrefs.personaStyle(this))
+                  addBtn(personaCard, "Saqlash", "#262E46") {
+                      YunaPrefs.setPersona(this, nameField.text.toString(), styleField.text.toString())
+                      YunaPrefs.notifyChanged(this)
+                      Toast.makeText(this, "Shaxsiyat saqlandi", Toast.LENGTH_SHORT).show()
+                  }
+
+                  updateStatus()
+                  refreshBrainStats()
+              }
+
+              private fun refreshBrainStats() {
+                  val skills = YunaBrain.getSkillsList(this)
+                  val mems = YunaBrain.getMemoriesList(this)
+                  val net = if (YunaBrain.isOnline(this)) "Online 🟢" else "Oflayn 🟡"
+                  skillsPreview.text = "Tarmoq: $net  •  Ko'nikmalar: ${skills.size} ta  •  Xotira: ${mems.size} ta" +
+                      if (skills.isNotEmpty()) "\nOxirgi ko'nikma: ${skills.last()}" else ""
+              }
+
+              private fun startYuna() {
+                  if (!Settings.canDrawOverlays(this)) {
+                      startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                      Toast.makeText(this, "Avval Overlay ruxsatini yoqing", Toast.LENGTH_LONG).show()
+                      return
+                  }
+                  ContextCompat.startForegroundService(this, Intent(this, YunaOverlayService::class.java))
+                  Toast.makeText(this, "Yuna gibrid rejimda ishga tushdi!", Toast.LENGTH_SHORT).show()
+                  updateStatus()
+              }
+
+              private fun requestPerms() {
+                  val list = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                  if (Build.VERSION.SDK_INT >= 33) list.add(Manifest.permission.POST_NOTIFICATIONS)
+                  val missing = list.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+                  if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 303)
+                  else Toast.makeText(this, "Ruxsatlar tayyor", Toast.LENGTH_SHORT).show()
+              }
+
+              private fun updateStatus() {
+                  val ov = Settings.canDrawOverlays(this)
+                  val acc = isAccessibilityEnabled()
+                  val notif = YunaNotificationService.instance != null
+                  statusText.text = "Overlay: ${if (ov) "✅" else "❌"}  •  Accessibility: ${if (acc) "✅" else "❌"}  •  Bildirishnoma: ${if (notif) "✅" else "⚪"}"
+                  statusText.setTextColor(if (ov && acc) Color.parseColor("#57E389") else Color.parseColor("#FFB86C"))
+              }
+
+              private fun isAccessibilityEnabled(): Boolean {
+                  val expected = ComponentName(this, YunaAccessibilityService::class.java).flattenToString()
+                  val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+                  return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+              }
+
+              private fun card(parent: LinearLayout): LinearLayout = LinearLayout(this).apply {
+                  orientation = LinearLayout.VERTICAL
+                  setPadding(dp(15), dp(14), dp(15), dp(14))
+                  background = GradientDrawable().apply {
+                      setColor(Color.parseColor("#131726"))
+                      cornerRadius = dp(16).toFloat()
+                      setStroke(dp(1), Color.parseColor("#232C47"))
+                  }
+                  parent.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+              }
+
+              private fun addHeading(p: LinearLayout, t: String) {
+                  p.addView(TextView(this).apply {
+                      text = t
+                      textSize = 16.5f
+                      typeface = Typeface.DEFAULT_BOLD
+                      setTextColor(Color.WHITE)
+                      setPadding(0, 0, 0, dp(6))
+                  })
+              }
+
+              private fun addLabel(p: LinearLayout, t: String, sz: Float, hex: String): TextView = TextView(this).apply {
+                  text = t
+                  textSize = sz
+                  setTextColor(Color.parseColor(hex))
+                  setPadding(0, dp(2), 0, dp(6))
+                  p.addView(this)
+              }
+
+              private fun addBtn(p: LinearLayout, t: String, hex: String, click: () -> Unit) {
+                  val b = Button(this).apply {
+                      text = t
+                      isAllCaps = false
+                      setTextColor(Color.WHITE)
+                      background = pillBg(hex)
+                      setOnClickListener { click() }
+                  }
+                  p.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(45)).apply {
+                      topMargin = dp(4)
+                      bottomMargin = dp(4)
+                  })
+              }
+
+              private fun miniBtn(t: String, hex: String): Button = Button(this).apply {
+                  text = t
+                  textSize = 12.5f
+                  isAllCaps = false
+                  setTextColor(Color.WHITE)
+                  background = pillBg(hex)
+              }
+
+              private fun pillBg(hex: String) = GradientDrawable().apply {
+                  setColor(Color.parseColor(hex))
+                  cornerRadius = dp(12).toFloat()
+              }
+
+              private fun addSlider(p: LinearLayout, label: String, min: Int, max: Int, init: Int, unit: String, onChange: (Int) -> Unit) {
+                  val tv = addLabel(p, "$label: $init$unit", 13f, "#CBD5F0")
+                  val sb = SeekBar(this).apply {
+                      this.max = max - min
+                      progress = (init - min).coerceIn(0, max - min)
+                      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                          override fun onProgressChanged(s: SeekBar?, prog: Int, fromUser: Boolean) {
+                              val v = min + prog
+                              tv.text = "$label: $v$unit"
+                              onChange(v)
+                          }
+                          override fun onStartTrackingTouch(s: SeekBar?) = Unit
+                          override fun onStopTrackingTouch(s: SeekBar?) = Unit
+                      })
+                  }
+                  p.addView(sb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
+              }
+
+              private fun addInput(p: LinearLayout, hint: String, secret: Boolean, initial: String = ""): EditText = EditText(this).apply {
+                  this.hint = hint
+                  setText(initial)
+                  textSize = 13.5f
+                  setTextColor(Color.WHITE)
+                  setHintTextColor(Color.parseColor("#6E7B9F"))
+                  if (secret) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                  background = GradientDrawable().apply {
+                      setColor(Color.parseColor("#0D101B"))
+                      cornerRadius = dp(10).toFloat()
+                      setStroke(dp(1), Color.parseColor("#2A3454"))
+                  }
+                  setPadding(dp(12), dp(10), dp(12), dp(10))
+                  p.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                      topMargin = dp(4)
+                      bottomMargin = dp(6)
+                  })
+              }
+
+              private fun addSwitch(p: LinearLayout, label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+                  val sw = Switch(this).apply {
+                      text = label
+                      textSize = 14f
+                      setTextColor(Color.WHITE)
+                      isChecked = checked
+                      setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
+                  }
+                  p.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)))
+              }
+
+              private fun addSpace(p: LinearLayout, h: Int) {
+                  p.addView(Space(this), LinearLayout.LayoutParams(1, dp(h)))
+              }
+
+              private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+          }
+          EOF
+
+          cat > app/src/main/java/com/yuna/live2dos/YunaAccessibilityService.kt <<'EOF'
+          package com.yuna.live2dos
+
+          import android.accessibilityservice.AccessibilityService
+          import android.accessibilityservice.AccessibilityServiceInfo
+          import android.accessibilityservice.GestureDescription
+          import android.graphics.Path
+          import android.graphics.Rect
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.view.accessibility.AccessibilityEvent
+          import android.view.accessibility.AccessibilityNodeInfo
+          import android.view.accessibility.AccessibilityWindowInfo
+          import java.util.ArrayDeque
+          import java.util.concurrent.atomic.AtomicLong
+
+          class YunaAccessibilityService : AccessibilityService() {
+              companion object {
+                  @Volatile var instance: YunaAccessibilityService? = null
+                      private set
+              }
+
+              private val mainHandler = Handler(Looper.getMainLooper())
+              private val lastPkgAt = AtomicLong(0L)
+              @Volatile var foregroundPackage: String = ""
+                  private set
+              @Volatile var foregroundLabel: String = "Bosh ekran"
+                  private set
+
+              override fun onServiceConnected() {
+                  super.onServiceConnected()
+                  instance = this
+                  serviceInfo = serviceInfo.apply {
+                      flags = flags or
+                          AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                          AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                          AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                      notificationTimeout = 80L
+                  }
+              }
+
+              override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+                  if (event == null) return
+                  val pkg = event.packageName?.toString().orEmpty()
+                  if (pkg.isBlank() || pkg == this.packageName) return
+                  val now = System.currentTimeMillis()
+                  if (pkg == foregroundPackage && now - lastPkgAt.get() < 1_800L) return
+                  foregroundPackage = pkg
+                  lastPkgAt.set(now)
+                  foregroundLabel = try {
+                      packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+                  } catch (_: Exception) {
+                      pkg.substringAfterLast('.')
+                  }
+                  mainHandler.post { YunaOverlayService.instance?.onForegroundAppChanged(pkg, foregroundLabel) }
+              }
+
+              override fun onInterrupt() = Unit
+
+              override fun onDestroy() {
+                  if (instance === this) instance = null
+                  super.onDestroy()
+              }
+
+              fun getKeyboardTop(): Int {
+                  val wins = try { windows } catch (_: Exception) { return -1 }
+                  for (w in wins) {
+                      if (w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                          val r = Rect()
+                          try { w.getBoundsInScreen(r) } catch (_: Exception) { continue }
+                          if (!r.isEmpty && r.top > 100) return r.top
+                      }
+                  }
+                  return -1
+              }
+
+              fun getPerchCandidates(): List<Rect> {
+                  val result = ArrayList<Rect>(32)
+                  val wins = try { windows } catch (_: Exception) { emptyList() }
+                  val minW = (resources.displayMetrics.density * 65f).toInt()
+                  val minH = (resources.displayMetrics.density * 22f).toInt()
+                  val topCut = (resources.displayMetrics.density * 36f).toInt()
+
+                  for (w in wins) {
+                      val wb = Rect()
+                      try { w.getBoundsInScreen(wb) } catch (_: Exception) { continue }
+                      if (wb.isEmpty || wb.width() < minW || wb.height() < minH) continue
+                      if (w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                          if (wb.top > topCut) result.add(0, Rect(wb))
+                          continue
+                      }
+                      if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                      if (wb.top > topCut) result.add(Rect(wb))
+
+                      val root = try { w.root } catch (_: Exception) { null } ?: continue
+                      val q = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+                      q.add(root to 0)
+                      while (q.isNotEmpty() && result.size < 32) {
+                          val (node, depth) = q.removeFirst()
+                          try {
+                              val b = Rect()
+                              node.getBoundsInScreen(b)
+                              if (depth in 1..6 && node.isVisibleToUser && b.top > topCut &&
+                                  b.width() >= minW && b.height() >= minH &&
+                                  (node.isClickable || node.isScrollable || node.isEditable)
+                              ) {
+                                  result.add(Rect(b))
+                              }
+                              if (depth < 6) {
+                                  for (i in 0 until minOf(node.childCount, 20)) {
+                                      val c = try { node.getChild(i) } catch (_: Exception) { null }
+                                      if (c != null) q.add(c to depth + 1)
+                                  }
+                              }
+                          } catch (_: Exception) {
+                          } finally {
+                              try { node.recycle() } catch (_: Exception) {}
+                          }
+                      }
+                  }
+                  return result.distinctBy { "${it.left}:${it.top}:${it.right}" }
+              }
+
+              fun perceiveFullScreen(maxItems: Int = 80): String {
+                  val out = StringBuilder()
+                  val wins = try { windows } catch (_: Exception) { emptyList() }
+                  out.append("Faol ilova: ").append(foregroundLabel).append(" (").append(foregroundPackage).append(")\n")
+                  val kbTop = getKeyboardTop()
+                  if (kbTop > 0) out.append("Klaviatura ochiq: top=").append(kbTop).append("px\n")
+
+                  var idx = 0
+                  for (w in wins) {
+                      if (idx >= maxItems) break
+                      val root = try { w.root } catch (_: Exception) { null } ?: continue
+                      val q = ArrayDeque<AccessibilityNodeInfo>()
+                      q.add(root)
+                      while (q.isNotEmpty() && idx < maxItems) {
+                          val node = q.removeFirst()
+                          try {
+                              if (node.isVisibleToUser) {
+                                  val b = Rect()
+                                  node.getBoundsInScreen(b)
+                                  val txt = node.text?.toString()?.trim().orEmpty()
+                                  val desc = node.contentDescription?.toString()?.trim().orEmpty()
+                                  val cls = node.className?.toString()?.substringAfterLast('.').orEmpty()
+                                  val useful = txt.isNotBlank() || desc.isNotBlank() || node.isClickable || node.isEditable || node.isScrollable
+                                  if (useful && !b.isEmpty) {
+                                      val flags = buildList {
+                                          if (node.isClickable) add("click")
+                                          if (node.isEditable) add("edit")
+                                          if (node.isScrollable) add("scroll")
+                                          if (node.isCheckable) add(if (node.isChecked) "checked" else "unchecked")
+                                      }.joinToString(",")
+                                      val label = (if (txt.isNotBlank()) txt else desc).replace(Regex("\\s+"), " ").take(100)
+                                      out.append("#").append(idx++)
+                                          .append(" [").append(cls).append(if (flags.isNotEmpty()) ":$flags" else "").append("] ")
+                                          .append("center=(").append(b.centerX()).append(",").append(b.centerY()).append(") ")
+                                          .append("bounds=[").append(b.left).append(",").append(b.top).append(",").append(b.right).append(",").append(b.bottom).append("]")
+                                      if (label.isNotBlank()) out.append(" -> \"").append(label).append("\"")
+                                      out.append('\n')
+                                  }
+                              }
+                              for (i in 0 until minOf(node.childCount, 24)) {
+                                  val c = try { node.getChild(i) } catch (_: Exception) { null }
+                                  if (c != null) q.add(c)
+                              }
+                          } catch (_: Exception) {
+                          } finally {
+                              try { node.recycle() } catch (_: Exception) {}
+                          }
+                      }
+                  }
+                  return out.toString()
+              }
+
+              fun interact(
+                  mode: String,
+                  textQuery: String = "",
+                  x1: Float = -1f,
+                  y1: Float = -1f,
+                  x2: Float = -1f,
+                  y2: Float = -1f,
+                  inputText: String = "",
+                  durationMs: Long = 280L
+              ): String {
+                  return when (mode.lowercase()) {
+                      "click_text" -> if (performNodeByText(textQuery, AccessibilityNodeInfo.ACTION_CLICK)) "Bosildi: $textQuery" else "Topilmadi: $textQuery"
+                      "long_click_text" -> if (performNodeByText(textQuery, AccessibilityNodeInfo.ACTION_LONG_CLICK)) "Uzoq bosildi: $textQuery" else "Topilmadi: $textQuery"
+                      "scroll_forward" -> if (performScroll(true)) "Pastga aylantirildi" else "Aylantirib bo'lmadi"
+                      "scroll_backward" -> if (performScroll(false)) "Yuqoriga aylantirildi" else "Aylantirib bo'lmadi"
+                      "click_xy" -> if (dispatchStroke(x1, y1, x1, y1, 65L)) "Bosildi ($x1, $y1)" else "Bajarilmadi"
+                      "double_tap" -> {
+                          val a = dispatchStroke(x1, y1, x1, y1, 50L)
+                          mainHandler.postDelayed({ dispatchStroke(x1, y1, x1, y1, 50L) }, 95L)
+                          if (a) "Ikki marta bosildi ($x1, $y1)" else "Bajarilmadi"
+                      }
+                      "long_press" -> if (dispatchStroke(x1, y1, x1, y1, maxOf(durationMs, 650L))) "Uzoq bosildi ($x1, $y1)" else "Bajarilmadi"
+                      "swipe", "drag" -> if (dispatchStroke(x1, y1, x2, y2, durationMs.coerceIn(80L, 1_500L))) "Surildi" else "Bajarilmadi"
+                      "set_text" -> if (writeToFocused(inputText)) "Matn yozildi" else "Faol yozish maydoni topilmadi"
+                      "paste" -> if (actionOnFocused(AccessibilityNodeInfo.ACTION_PASTE)) "Joylashtirildi" else "Bajarilmadi"
+                      "copy" -> if (actionOnFocused(AccessibilityNodeInfo.ACTION_COPY)) "Nusxalandi" else "Bajarilmadi"
+                      "select_all" -> if (actionOnFocused(AccessibilityNodeInfo.ACTION_SELECT)) "Tanlandi" else "Bajarilmadi"
+                      else -> "Noma'lum UI rejim: $mode"
+                  }
+              }
+
+              private fun performNodeByText(query: String, action: Int): Boolean {
+                  val needle = query.trim().lowercase()
+                  if (needle.isBlank()) return false
+                  val wins = try { windows } catch (_: Exception) { emptyList() }
+                  for (w in wins) {
+                      val root = try { w.root } catch (_: Exception) { null } ?: continue
+                      val q = ArrayDeque<AccessibilityNodeInfo>()
+                      q.add(root)
+                      while (q.isNotEmpty()) {
+                          val node = q.removeFirst()
+                          try {
+                              if (node.isVisibleToUser) {
+                                  val t = node.text?.toString().orEmpty().lowercase()
+                                  val d = node.contentDescription?.toString().orEmpty().lowercase()
+                                  if (t.contains(needle) || d.contains(needle)) {
+                                      var ok = node.performAction(action)
+                                      if (!ok) {
+                                          val b = Rect()
+                                          node.getBoundsInScreen(b)
+                                          if (!b.isEmpty) {
+                                              ok = dispatchStroke(
+                                                  b.exactCenterX(), b.exactCenterY(),
+                                                  b.exactCenterX(), b.exactCenterY(),
+                                                  if (action == AccessibilityNodeInfo.ACTION_LONG_CLICK) 650L else 65L
+                                              )
+                                          }
+                                      }
+                                      if (ok) return true
+                                  }
+                              }
+                              for (i in 0 until minOf(node.childCount, 24)) {
+                                  val c = try { node.getChild(i) } catch (_: Exception) { null }
+                                  if (c != null) q.add(c)
+                              }
+                          } catch (_: Exception) {
+                          } finally {
+                              try { node.recycle() } catch (_: Exception) {}
+                          }
+                      }
+                  }
+                  return false
+              }
+
+              private fun performScroll(forward: Boolean): Boolean {
+                  val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return false
+                  val q = ArrayDeque<AccessibilityNodeInfo>()
+                  q.add(root)
+                  val act = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                  while (q.isNotEmpty()) {
+                      val n = q.removeFirst()
+                      try {
+                          if (n.isVisibleToUser && n.isScrollable && n.performAction(act)) return true
+                          for (i in 0 until minOf(n.childCount, 24)) {
+                              val c = try { n.getChild(i) } catch (_: Exception) { null }
+                              if (c != null) q.add(c)
+                          }
+                      } catch (_: Exception) {
+                      } finally {
+                          try { n.recycle() } catch (_: Exception) {}
+                      }
+                  }
+                  return false
+              }
+
+              private fun writeToFocused(value: String): Boolean {
+                  val focused = try { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (_: Exception) { null } ?: return false
+                  return try {
+                      val args = Bundle().apply {
+                          putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+                      }
+                      focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                  } catch (_: Exception) {
+                      false
+                  } finally {
+                      try { focused.recycle() } catch (_: Exception) {}
+                  }
+              }
+
+              private fun actionOnFocused(action: Int): Boolean {
+                  val focused = try { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (_: Exception) { null } ?: return false
+                  return try {
+                      focused.performAction(action)
+                  } catch (_: Exception) {
+                      false
+                  } finally {
+                      try { focused.recycle() } catch (_: Exception) {}
+                  }
+              }
+
+              private fun dispatchStroke(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
+                  if (x1 < 0f || y1 < 0f) return false
+                  val path = Path().apply {
+                      moveTo(x1, y1)
+                      if (x2 >= 0f && y2 >= 0f && (x1 != x2 || y1 != y2)) lineTo(x2, y2)
+                  }
+                  val g = GestureDescription.Builder()
+                      .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
+                      .build()
+                  return try { dispatchGesture(g, null, mainHandler) } catch (_: Exception) { false }
+              }
+
+              fun globalAction(action: String): Boolean = when (action.lowercase()) {
+                  "back", "orqaga" -> performGlobalAction(GLOBAL_ACTION_BACK)
+                  "home", "bosh ekran" -> performGlobalAction(GLOBAL_ACTION_HOME)
+                  "recents", "recent" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+                  "notifications", "bildirishnomalar" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+                  "quick_settings" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+                  "power_dialog" -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
+                  "lock_screen" -> if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) else false
+                  "screenshot" -> if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) else false
+                  "all_apps" -> if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_ACCESSIBILITY_ALL_APPS) else false
+                  else -> false
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/yuna/live2dos/YunaBrain.kt <<'EOF'
+          package com.yuna.live2dos
+
+          import android.Manifest
+          import android.content.ClipData
+          import android.content.ClipboardManager
+          import android.content.Context
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.content.pm.PackageManager
+          import android.hardware.camera2.CameraCharacteristics
+          import android.hardware.camera2.CameraManager
+          import android.media.AudioManager
+          import android.net.ConnectivityManager
+          import android.net.NetworkCapabilities
+          import android.net.Uri
+          import android.os.BatteryManager
+          import android.os.Build
+          import android.os.SystemClock
+          import android.os.VibrationEffect
+          import android.os.Vibrator
+          import android.view.KeyEvent
+          import androidx.core.content.ContextCompat
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.withContext
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.BufferedReader
+          import java.io.InputStreamReader
+          import java.net.HttpURLConnection
+          import java.net.InetSocketAddress
+          import java.net.Socket
+          import java.net.URI
+          import java.net.URL
+          import java.time.LocalDateTime
+          import java.time.format.DateTimeFormatter
+          import java.util.Locale
+          import kotlin.math.max
+          import kotlin.random.Random
+
+          object YunaBrain {
+              private const val GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+              private const val GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
+              private const val GEMINI_SMART = "gemini-2.5-flash"
+              private const val GEMINI_FAST = "gemini-2.5-flash-lite"
+              private const val GROQ_SMART = "llama-3.3-70b-versatile"
+              private const val GROQ_FAST = "openai/gpt-oss-20b"
+
+              private const val MEMORY_KEY = "yuna_mem_v35"
+              private const val SKILLS_KEY = "yuna_skills_v35"
+              private const val CHAT_KEY = "yuna_chat_v35"
+
+              data class AutonomousDecision(
+                  val motion: String,
+                  val emote: String,
+                  val say: String,
+                  val autonomousGoal: String
+              )
+
+              private data class ToolDef(val name: String, val desc: String, val params: JSONObject)
+
+              private val cooldowns = mutableMapOf<String, Long>()
+              private val recentThoughts = ArrayDeque<String>()
+
+              private val tools: List<ToolDef> by lazy {
+                  listOf(
+                      ToolDef(
+                          "perceive_screen",
+                          "Ekrandagi barcha oynalar, tugmalar, yozuv maydonlari va koordinatalarini to'liq o'qiydi.",
+                          obj(emptyMap())
+                      ),
+                      ToolDef(
+                          "ui_interact",
+                          "Har qanday ilova ichida universal harakat bajaradi: click_text, long_click_text, click_xy, double_tap, long_press, swipe, drag, scroll_forward, scroll_backward, set_text, paste, copy, select_all.",
+                          obj(
+                              mapOf(
+                                  "mode" to str("Harakat turi"),
+                                  "text_query" to str("Element matni"),
+                                  "x1" to num("X1"),
+                                  "y1" to num("Y1"),
+                                  "x2" to num("X2"),
+                                  "y2" to num("Y2"),
+                                  "input_text" to str("Yoziladigan matn"),
+                                  "duration_ms" to num("Davomiylik ms")
+                              ),
+                              listOf("mode")
+                          )
+                      ),
+                      ToolDef(
+                          "system_key",
+                          "Tizim tugmalarini bosadi: back, home, recents, notifications, quick_settings, power_dialog, lock_screen, screenshot, all_apps.",
+                          obj(mapOf("action" to str("Tizim amali")), listOf("action"))
+                      ),
+                      ToolDef(
+                          "launch_intent",
+                          "Universal Android Intent/URI ishga tushiradi: ilova, havola, qo'ng'iroq, SMS, xarita, YouTube yoki sozlamalar.",
+                          obj(
+                              mapOf(
+                                  "action" to str("Intent action"),
+                                  "uri" to str("URI"),
+                                  "package_name" to str("Package nomi"),
+                                  "extra_text" to str("EXTRA_TEXT")
+                              )
+                          )
+                      ),
+                      ToolDef(
+                          "list_installed_apps",
+                          "Telefonda o'rnatilgan ilovalar va ularning package nomlarini topadi.",
+                          obj(mapOf("query" to str("Qidiruv so'zi")))
+                      ),
+                      ToolDef(
+                          "device_hardware",
+                          "Qurilma apparati: torch_on, torch_off, vol_up, vol_down, vol_mute, vol_unmute, media_play_pause, media_next, media_prev, vibrate, clipboard_get, clipboard_set, telemetry.",
+                          obj(
+                              mapOf(
+                                  "command" to str("Buyruq"),
+                                  "value" to str("Qo'shimcha matn")
+                              ),
+                              listOf("command")
+                          )
+                      ),
+                      ToolDef(
+                          "http_fetch",
+                          "Internetdagi istalgan API yoki veb-sahifaga HTTP so'rov yuboradi.",
+                          obj(
+                              mapOf(
+                                  "url" to str("To'liq URL"),
+                                  "method" to str("GET yoki POST"),
+                                  "body" to str("POST tanasi")
+                              ),
+                              listOf("url")
+                          )
+                      ),
+                      ToolDef(
+                          "run_js",
+                          "JavaScript dvigatelida murakkab hisob-kitob va algoritmlarni bajaradi.",
+                          obj(mapOf("code" to str("JS kodi")), listOf("code"))
+                      ),
+                      ToolDef(
+                          "body_control",
+                          "Live2D tana va hissiyotlarni boshqaradi: walk, sit, sleep, dance, peek, idle, happy, blush, surprised, angry, music.",
+                          obj(
+                              mapOf(
+                                  "motion" to str("Harakat"),
+                                  "emote" to str("Emotsiya")
+                              )
+                          )
+                      ),
+                      ToolDef(
+                          "schedule_autonomous_task",
+                          "Belgilangan soniyadan keyin uyg'onib bajariladigan vazifa rejalashtiradi.",
+                          obj(
+                              mapOf(
+                                  "delay_seconds" to num("Soniyalar"),
+                                  "instruction" to str("Vazifa")
+                              ),
+                              listOf("delay_seconds", "instruction")
+                          )
+                      ),
+                      ToolDef(
+                          "learn_skill",
+                          "Yangi kashf etilgan ko'nikmani doimiy miyaga yozadi.",
+                          obj(
+                              mapOf(
+                                  "skill_name" to str("Ko'nikma nomi"),
+                                  "strategy" to str("Strategiya")
+                              ),
+                              listOf("skill_name", "strategy")
+                          )
+                      ),
+                      ToolDef(
+                          "remember_fact",
+                          "Muhim faktni uzoq muddatli xotiraga saqlaydi.",
+                          obj(mapOf("fact" to str("Fakt")), listOf("fact"))
+                      )
+                  )
+              }
+
+              private fun obj(props: Map<String, JSONObject>, req: List<String> = emptyList()): JSONObject {
+                  val o = JSONObject().put("type", "OBJECT").put("properties", JSONObject())
+                  val p = o.getJSONObject("properties")
+                  props.forEach { (k, v) -> p.put(k, v) }
+                  if (req.isNotEmpty()) o.put("required", JSONArray(req))
+                  return o
+              }
+              private fun str(d: String) = JSONObject().put("type", "STRING").put("description", d)
+              private fun num(d: String) = JSONObject().put("type", "NUMBER").put("description", d)
+
+              private fun geminiTools(): JSONArray {
+                  val decls = JSONArray()
+                  tools.forEach { decls.put(JSONObject().put("name", it.name).put("description", it.desc).put("parameters", it.params)) }
+                  return JSONArray().put(JSONObject().put("functionDeclarations", decls))
+              }
+
+              private fun openAiTools(): JSONArray {
+                  fun lower(o: JSONObject): JSONObject {
+                      val out = JSONObject()
+                      val keys = o.keys()
+                      while (keys.hasNext()) {
+                          val k = keys.next()
+                          val v = o.opt(k)
+                          out.put(k, when (v) {
+                              is JSONObject -> lower(v)
+                              is String -> if (k == "type") v.lowercase(Locale.ROOT) else v
+                              else -> v
+                          })
+                      }
+                      return out
+                  }
+                  val arr = JSONArray()
+                  tools.forEach {
+                      arr.put(JSONObject().put("type", "function").put("function", JSONObject()
+                          .put("name", it.name).put("description", it.desc).put("parameters", lower(it.params))))
+                  }
+                  return arr
+              }
+
+              fun isOnline(context: Context): Boolean {
+                  val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+                  val net = cm.activeNetwork ?: return false
+                  val caps = cm.getNetworkCapabilities(net) ?: return false
+                  return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+              }
+
+              private suspend fun isLocalLlmReachable(urlStr: String): Boolean = withContext(Dispatchers.IO) {
+                  try {
+                      val uri = URI(urlStr.trim())
+                      val host = uri.host ?: return@withContext false
+                      val port = if (uri.port > 0) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
+                      Socket().use { sock ->
+                          sock.connect(InetSocketAddress(host, port), 350)
+                          true
+                      }
+                  } catch (_: Exception) {
+                      false
+                  }
+              }
+
+              /** 3-Tier Hybrid Execution: 1) Cloud AI -> 2) Local On-Device LLM -> 3) Built-in Zero-Dependency Offline Brain */
+              suspend fun executeGoal(context: Context, goalText: String): String {
+                  val prompt = goalText.trim().take(3_000)
+                  if (prompt.isBlank()) return "Nima qilishimni aytmadinku?"
+
+                  val sys = buildMasterSystemPrompt(context)
+                  val online = isOnline(context)
+
+                  if (online) {
+                      val gKey = YunaSecureStore.get(context, "gemini").orEmpty()
+                      val qKey = YunaSecureStore.get(context, "groq").orEmpty()
+                      if (gKey.isNotBlank()) {
+                          try {
+                              val res = runGeminiLoop(context, gKey, sys, prompt)
+                              rememberChat(context, prompt, res)
+                              return res
+                          } catch (_: Exception) {}
+                      }
+                      if (qKey.isNotBlank()) {
+                          try {
+                              val res = runGroqLoop(context, qKey, sys, prompt)
+                              rememberChat(context, prompt, res)
+                              return res
+                          } catch (_: Exception) {}
+                      }
+                  }
+
+                  if (YunaPrefs.offlineFallback(context)) {
+                      val localUrl = YunaPrefs.localLlmUrl(context)
+                      if (isLocalLlmReachable(localUrl)) {
+                          try {
+                              val res = runLocalLlmLoop(context, localUrl, sys, prompt)
+                              rememberChat(context, prompt, res)
+                              return res
+                          } catch (_: Exception) {}
+                      }
+                      val offlineReply = runBuiltInOfflineBrain(context, prompt)
+                      rememberChat(context, prompt, offlineReply)
+                      return offlineReply
+                  }
+
+                  return "Internet uzilgan va oflayn miyya o'chirilgan."
+              }
+
+              /** Independent Autonomous Will (works both online & offline). */
+              suspend fun autonomousThink(context: Context, trigger: String, eventDetails: String = ""): AutonomousDecision? {
+                  if (!YunaPrefs.autonomousWill(context)) return null
+                  val now = SystemClock.elapsedRealtime()
+                  val minGap = when (trigger) {
+                      "tap", "head_pat", "throw" -> 3_500L
+                      "notification" -> 12_000L
+                      "app_switch" -> 18_000L
+                      else -> 28_000L
+                  }
+                  synchronized(cooldowns) {
+                      val last = cooldowns[trigger]
+                      if (last != null && now - last < minGap) return null
+                      cooldowns[trigger] = now
+                  }
+
+                  val sensory = buildSensorySnapshot(context)
+                  val prev = synchronized(recentThoughts) { recentThoughts.toList().takeLast(10) }
+                  val skills = getSkillsList(context).takeLast(6).joinToString(" | ")
+                  val sys = "Sen ${YunaPrefs.personaName(context)} (${YunaPrefs.personaStyle(context)}). Faqat toza JSON qaytar."
+                  val prompt = """
+                      Sen Yuna — telefon ekranida mustaqil yashovchi raqamli hamrohsan.
+                      Trigger: $trigger ${if (eventDetails.isNotBlank()) "($eventDetails)" else ""}
+                      Muhit: $sensory
+                      Ko'nikmalar: ${skills.ifBlank { "yo'q" }}
+                      Avvalgi gaplaring (takrorlama): ${prev.joinToString(" | ")}
+
+                      Faqat JSON formatda qaror ber:
+                      {"motion":"walk|sit|sleep|dance|peek|idle","emote":"happy|blush|surprised|angry|music|none","say":"6-15 so'zli tabiiy o'zbekcha fikr yoki bo'sh","autonomous_goal":"foydali vazifa yoki bo'sh"}
+                  """.trimIndent()
+
+                  var raw: String? = null
+                  if (isOnline(context)) {
+                      val gKey = YunaSecureStore.get(context, "gemini").orEmpty()
+                      val qKey = YunaSecureStore.get(context, "groq").orEmpty()
+                      raw = try {
+                          when {
+                              gKey.isNotBlank() -> fastGeminiJson(gKey, sys, prompt)
+                              qKey.isNotBlank() -> fastGroqJson(qKey, sys, prompt)
+                              else -> null
+                          }
+                      } catch (_: Exception) {
+                          try { if (qKey.isNotBlank()) fastGroqJson(qKey, sys, prompt) else null } catch (_: Exception) { null }
+                      }
+                  } else if (YunaPrefs.offlineFallback(context)) {
+                      val localUrl = YunaPrefs.localLlmUrl(context)
+                      if (isLocalLlmReachable(localUrl)) {
+                          raw = try { fastLocalJson(localUrl, sys, prompt) } catch (_: Exception) { null }
+                      }
+                  }
+
+                  if (!raw.isNullOrBlank()) {
+                      val parsed = parseDecisionJson(raw)
+                      if (parsed != null) return parsed
+                  }
+
+                  return if (YunaPrefs.offlineFallback(context)) offlineAutonomousDecision(context, trigger, eventDetails) else null
+              }
+
+              private fun parseDecisionJson(raw: String): AutonomousDecision? {
+                  return try {
+                      val cleanJson = raw.substringAfter('{', "").substringBeforeLast('}', "")
+                      if (cleanJson.isBlank()) return null
+                      val j = JSONObject("{$cleanJson}")
+                      val say = cleanText(j.optString("say"))
+                      if (say.isNotBlank()) {
+                          synchronized(recentThoughts) {
+                              if (recentThoughts.any { it.equals(say, true) }) return null
+                              recentThoughts.addLast(say)
+                              while (recentThoughts.size > 20) recentThoughts.removeFirst()
+                          }
+                      }
+                      AutonomousDecision(
+                          motion = j.optString("motion", "idle"),
+                          emote = j.optString("emote", "none"),
+                          say = say,
+                          autonomousGoal = j.optString("autonomous_goal", "").trim()
+                      )
+                  } catch (_: Exception) {
+                      null
+                  }
+              }
+
+              private fun offlineAutonomousDecision(context: Context, trigger: String, details: String): AutonomousDecision {
+                  val bIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                  val lvl = bIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                  val sc = bIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+                  val bat = if (lvl >= 0 && sc > 0) lvl * 100 / sc else 80
+
+                  val options = when (trigger) {
+                      "head_pat" -> listOf(
+                          AutonomousDecision("sit", "blush", "Iye, boshimni silashni bas qil, uyalib ketdim-ku!", ""),
+                          AutonomousDecision("idle", "blush", "Hmm, mayli, yana biroz erkalashingga ruxsat beraman.", ""),
+                          AutonomousDecision("dance", "happy", "Oflayn bo'lsak ham kayfiyatim zo'r ko'tarildi!", "")
+                      )
+                      "throw" -> listOf(
+                          AutonomousDecision("idle", "surprised", "Hoy! Men o'yinchoq emasman, sekinroq tashla!", ""),
+                          AutonomousDecision("idle", "angry", "Boshim aylanib ketdi-ku, ehtiyot bo'l!", "")
+                      )
+                      "battery" -> listOf(
+                          AutonomousDecision("sleep", "surprised", "Quvvat $bat% qoldi! Tezroq zaryadga ulamasang uxlab qolaman.", "")
+                      )
+                      "app_switch" -> listOf(
+                          AutonomousDecision("peek", "happy", "$details — oflayn bo'lsam ham yoningdaman!", ""),
+                          AutonomousDecision("sit", "idle", "Yangi oynani kuzatyapman, buyruq bersang tayyorman.", "")
+                      )
+                      "tap" -> listOf(
+                          AutonomousDecision("idle", "happy", "Eshitaman! Hozir oflayn rejimdaman, lekin hamma buyruqlaring ishlaydi.", ""),
+                          AutonomousDecision("dance", "happy", "Internet yo'q ekan-ku, keling o'zimiz zerikmay turamiz!", ""),
+                          AutonomousDecision("walk", "idle", "Turtma, hozir ekran bo'ylab sayr qilib yuribman.", "")
+                      )
+                      else -> listOf(
+                          AutonomousDecision("walk", "idle", "", ""),
+                          AutonomousDecision("sit", "idle", "", ""),
+                          AutonomousDecision("peek", "idle", "", ""),
+                          AutonomousDecision("idle", "happy", "Oflayn rejimda ham telefoningni qo'riqlab o'tiribman.", "")
+                      )
+                  }
+                  return options[Random.nextInt(options.size)]
+              }
+
+              /** Built-in Zero-Dependency Offline Brain: executes apps, screen clicks, text input, hardware, math & memory without internet. */
+              private suspend fun runBuiltInOfflineBrain(context: Context, prompt: String): String {
+                  val low = prompt.lowercase(Locale.ROOT).trim()
+                  val acc = YunaAccessibilityService.instance
+                  val overlay = YunaOverlayService.instance
+
+                  // 1. Offline Math & JS Calculation
+                  val cleanMath = low.removePrefix("hisobla").removePrefix("calc").trim()
+                  if (low.startsWith("hisobla") || low.startsWith("calc") ||
+                      (cleanMath.matches(Regex("^[0-9+\\-*/().%\\s^]+$")) && cleanMath.any { it in "+-*/%" })
+                  ) {
+                      val expr = cleanMath.replace("^", "**")
+                      val res = overlay?.evalBrainJs(expr)?.trim('"') ?: ""
+                      if (res.isNotBlank() && !res.startsWith("JS Error")) {
+                          return "Oflayn hisob: $cleanMath = $res"
+                      }
+                  }
+
+                  // 2. Flashlight control
+                  if (low.contains("fonar") || low.contains("chiroq") || low.contains("flashlight")) {
+                      val off = low.contains("o'chir") || low.contains("ochir") || low.contains("off") || low.contains("to'xtat")
+                      return handleHardware(context, if (off) "torch_off" else "torch_on", "")
+                  }
+
+                  // 3. Volume & Media control
+                  if (low.contains("ovoz") || low.contains("volume")) {
+                      return when {
+                          low.contains("o'chir") || low.contains("ochir") || low.contains("mute") -> handleHardware(context, "vol_mute", "")
+                          low.contains("ko'tar") || low.contains("kotar") || low.contains("baland") || low.contains("up") -> handleHardware(context, "vol_up", "")
+                          low.contains("pasay") || low.contains("past") || low.contains("down") -> handleHardware(context, "vol_down", "")
+                          else -> handleHardware(context, "vol_unmute", "")
+                      }
+                  }
+                  if (low.contains("musiqa") || low.contains("qo'shiq") || low.contains("qoshiq") || low.contains("trek")) {
+                      return when {
+                          low.contains("keyingi") || low.contains("next") -> handleHardware(context, "media_next", "")
+                          low.contains("oldingi") || low.contains("prev") -> handleHardware(context, "media_prev", "")
+                          else -> handleHardware(context, "media_play_pause", "")
+                      }
+                  }
+
+                  // 4. Screen perception offline
+                  if (low.contains("ekranda nima") || low.contains("ekranni o'qi") || low.contains("ekranni oqi") || low.contains("nimani ko'ryapsan")) {
+                      val screen = acc?.perceiveFullScreen(25) ?: return "Accessibility ruxsati yoqilmagan."
+                      val items = screen.lines().filter { it.contains("-> \"") }.take(8)
+                          .joinToString(", ") { it.substringAfter("-> \"").substringBeforeLast("\"") }
+                      return if (items.isNotBlank()) "Hozir ekranda: $items" else "Hozir ${acc.foregroundLabel} ilovasi ochiq."
+                  }
+
+                  // 5. Screen UI click & typing offline
+                  if (low.endsWith(" ni bos") || low.endsWith(" ga bos") || low.startsWith("bos ")) {
+                      val target = prompt.replace(Regex("(?i)(^bos\\s+|\\s+(ni|ga)\\s+bos$)"), "").trim()
+                      if (target.isNotBlank()) {
+                          return acc?.interact("click_text", textQuery = target) ?: "Accessibility yoqilmagan"
+                      }
+                  }
+                  if (low.endsWith(" deb yoz") || low.startsWith("yoz ")) {
+                      val txt = prompt.replace(Regex("(?i)(^yoz:?\\s+|\\s+deb\\s+yoz$)"), "").trim()
+                      if (txt.isNotBlank()) {
+                          return acc?.interact("set_text", inputText = txt) ?: "Accessibility yoqilmagan"
+                      }
+                  }
+                  if (low.contains("pastga sur") || low.contains("pastga aylantir")) {
+                      return acc?.interact("scroll_forward") ?: "Accessibility yoqilmagan"
+                  }
+                  if (low.contains("tepaga sur") || low.contains("yuqoriga sur")) {
+                      return acc?.interact("scroll_backward") ?: "Accessibility yoqilmagan"
+                  }
+
+                  // 6. System keys offline
+                  when {
+                      low == "orqaga" || low == "back" -> return if (acc?.globalAction("back") == true) "Orqaga qaytildi" else "Accessibility yoqilmagan"
+                      low.contains("bosh ekran") || low == "home" -> return if (acc?.globalAction("home") == true) "Bosh ekranga o'tildi" else "Accessibility yoqilmagan"
+                      low.contains("skrinshot") || low.contains("screenshot") -> return if (acc?.globalAction("screenshot") == true) "Skrinshot olindi" else "Accessibility yoqilmagan"
+                      low.contains("bildirishnoma") -> return if (acc?.globalAction("notifications") == true) "Bildirishnomalar ochildi" else "Accessibility yoqilmagan"
+                  }
+
+                  // 7. Open URL or Installed App offline
+                  if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("www.")) {
+                      val u = if (low.startsWith("www.")) "https://$prompt" else prompt
+                      return launchUniversalIntent(context, JSONObject().put("uri", u))
+                  }
+                  if (low.contains("och") || low.contains("kir") || low.startsWith("open ")) {
+                      val appQuery = prompt
+                          .replace(Regex("(?i)(ilovasini|ilovani|dasturini|ni|ga|och|kir|open)"), " ")
+                          .replace(Regex("\\s+"), " ")
+                          .trim()
+                      if (appQuery.isNotBlank()) {
+                          val opened = tryOpenAppFuzzy(context, appQuery)
+                          if (opened != null) return opened
+                      }
+                  }
+
+                  // 8. Time, Date, Battery & Telemetry offline
+                  if (low.contains("soat") || low.contains("vaqt") || low.contains("sana") || low.contains("kun")) {
+                      val nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm, d-MMMM, EEEE", Locale("uz")))
+                      return "Hozir soat $nowStr (oflayn soat)."
+                  }
+                  if (low.contains("zaryad") || low.contains("batareya") || low.contains("holat")) {
+                      return handleHardware(context, "telemetry", "")
+                  }
+
+                  // 9. Learned Skills & Memory offline
+                  if (low.contains("ko'nikma") || low.contains("konikma") || low.contains("xotira") || low.contains("nimani bilasan")) {
+                      val skills = getSkillsList(context)
+                      val mems = getMemoriesList(context)
+                      return if (skills.isEmpty() && mems.isEmpty()) {
+                          "Xotiramda hali yozuvlar yo'q, lekin oflayn rejimda ilovalarni ochish, ekranni boshqarish va hisoblashni bilaman!"
+                      } else {
+                          "O'rgangan ko'nikmalarim: ${skills.size} ta, xotiralarim: ${mems.size} ta. Oxirgisi: ${skills.lastOrNull() ?: mems.lastOrNull()}"
+                      }
+                  }
+
+                  // 10. Natural Uzbek offline conversation
+                  return when {
+                      low.contains("salom") || low.contains("assalom") ->
+                          "Salom! Hozir internet yo'q, shuning uchun ichki oflayn miyam bilan ishlayapman. Ilova ochish, fonar, ekran boshqaruvi yoki hisob-kitob buyurishing mumkin!"
+                      low.contains("qalaysan") || low.contains("nima gap") ->
+                          "A'lo! Oflayn bo'lsak ham telefoningni kuzatib o'tiribman. Senga qanday yordam beray?"
+                      low.contains("rahmat") ->
+                          "Arzimaydi! Internet qaytishi bilan yanada ko'proq ishlarni ham qilamiz."
+                      else ->
+                          "Hozir internet uzilgan (Oflayn rejim). Men ilovalarni ochishim, fonar/ovozni boshqarishim, ekrandagi tugmalarni bosishim va misol hisoblashim mumkin. Internet yoqilsa yoki Termux Local AI ishlasa, to'liq suhbatga qaytaman!"
+                  }
+              }
+
+              private fun tryOpenAppFuzzy(context: Context, rawQuery: String): String? {
+                  val q = rawQuery.lowercase(Locale.ROOT).trim()
+                  val alias = when {
+                      q.contains("sozlama") -> "settings"
+                      q.contains("kalkulyator") || q.contains("hisoblagich") -> "calculator"
+                      q.contains("kamera") -> "camera"
+                      q.contains("galereya") || q.contains("rasm") -> "gallery"
+                      q.contains("xarita") -> "maps"
+                      q.contains("soat") || q.contains("budilnik") -> "clock"
+                      q.contains("telefon") || q.contains("qo'ng'iroq") -> "phone"
+                      q.contains("kontakt") -> "contacts"
+                      q.contains("xabar") || q.contains("sms") -> "messages"
+                      else -> q
+                  }
+                  val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                  val apps = context.packageManager.queryIntentActivities(intent, 0)
+                  val match = apps.firstOrNull {
+                      val lbl = it.loadLabel(context.packageManager).toString().lowercase(Locale.ROOT)
+                      val pkg = it.activityInfo.packageName.lowercase(Locale.ROOT)
+                      lbl.contains(alias) || alias.contains(lbl) || pkg.contains(alias)
+                  } ?: return null
+
+                  val pkg = match.activityInfo.packageName
+                  val name = match.loadLabel(context.packageManager).toString()
+                  val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: return null
+                  launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  context.startActivity(launch)
+                  return "$name ilovasi ochildi!"
+              }
+
+              private fun buildMasterSystemPrompt(context: Context): String {
+                  val name = YunaPrefs.personaName(context)
+                  val style = YunaPrefs.personaStyle(context)
+                  val sensory = buildSensorySnapshot(context)
+                  val skills = getSkillsList(context).takeLast(12).joinToString("\n")
+                  val mems = getMemoriesList(context).takeLast(10).joinToString("\n")
+                  val chat = recentChat(context, 4).joinToString("\n")
+
+                  return """
+                      Sen foydalanuvchining telefonida yashovchi, hech qanday sun'iy cheklovlarsiz ishlaydigan $name ismli mustaqil AI agentsan.
+                      Shaxsiyating: $style.
+                      Universal vositalar (perceive_screen, ui_interact, launch_intent, http_fetch, run_js, schedule_autonomous_task, learn_skill) yordamida HAR QANDAY vazifani o'zing o'ylab topib bajarasan!
+                      Doimo tabiiy, ravon, og'zaki o'zbek tilida javob ber.
+
+                      Jonli qurilma holati:
+                      $sensory
+                      ${if (skills.isNotBlank()) "\nO'rgangan ko'nikmalaring:\n$skills" else ""}
+                      ${if (mems.isNotBlank()) "\nUzoq muddatli xotira:\n$mems" else ""}
+                      ${if (chat.isNotBlank()) "\nOxirgi suhbat:\n$chat" else ""}
+                  """.trimIndent()
+              }
+
+              private fun buildSensorySnapshot(context: Context): String {
+                  val app = YunaAccessibilityService.instance?.foregroundLabel ?: "Bosh ekran"
+                  val pkg = YunaAccessibilityService.instance?.foregroundPackage ?: ""
+                  val time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm, EEEE", Locale("uz")))
+                  val bIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                  val lvl = bIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                  val sc = bIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+                  val bat = if (lvl >= 0 && sc > 0) "${lvl * 100 / sc}%" else "?"
+                  val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                  val music = if (audio.isMusicActive) "Musiqa/video faol" else "Jimjit"
+                  val notifs = YunaNotificationService.getRecentNotifications(4).joinToString(" ; ")
+                  val screenPreview = YunaAccessibilityService.instance?.perceiveFullScreen(25)?.take(850).orEmpty()
+
+                  return buildString {
+                      append("Ochiq ilova: $app ($pkg) | Vaqt: $time | Quvvat: $bat | Audio: $music")
+                      if (notifs.isNotBlank()) append("\nBildirishnomalar: $notifs")
+                      if (screenPreview.isNotBlank()) append("\nEkran:\n$screenPreview")
+                  }
+              }
+
+              private suspend fun fastGeminiJson(key: String, sys: String, prompt: String): String = withContext(Dispatchers.IO) {
+                  val body = JSONObject()
+                      .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
+                      .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+                      .put("generationConfig", JSONObject().put("temperature", 0.92).put("maxOutputTokens", 180))
+                  val res = post("$GEMINI_BASE$GEMINI_FAST:generateContent", mapOf("x-goog-api-key" to key), body)
+                  res.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                      ?.optJSONObject(0)?.optString("text").orEmpty()
+              }
+
+              private suspend fun fastGroqJson(key: String, sys: String, prompt: String): String = withContext(Dispatchers.IO) {
+                  val msgs = JSONArray()
+                      .put(JSONObject().put("role", "system").put("content", sys))
+                      .put(JSONObject().put("role", "user").put("content", prompt))
+                  val body = JSONObject().put("model", GROQ_FAST).put("messages", msgs).put("temperature", 0.9).put("max_tokens", 180)
+                  val res = post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5"), body)
+                  res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+              }
+
+              private suspend fun fastLocalJson(localUrl: String, sys: String, prompt: String): String = withContext(Dispatchers.IO) {
+                  val msgs = JSONArray()
+                      .put(JSONObject().put("role", "system").put("content", sys))
+                      .put(JSONObject().put("role", "user").put("content", prompt))
+                  val body = JSONObject().put("model", "local-model").put("messages", msgs).put("temperature", 0.85).put("max_tokens", 180)
+                  val res = post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5"), body)
+                  res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+              }
+
+              private suspend fun runGeminiLoop(context: Context, key: String, sys: String, user: String): String {
+                  val contents = JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", user))))
+                  repeat(18) {
+                      val body = JSONObject()
+                          .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
+                          .put("contents", contents)
+                          .put("tools", geminiTools())
+                          .put("generationConfig", JSONObject().put("temperature", 0.55).put("maxOutputTokens", 1_200))
+                      val res = withContext(Dispatchers.IO) {
+                          post("$GEMINI_BASE$GEMINI_SMART:generateContent", mapOf("x-goog-api-key" to key), body)
+                      }
+                      val content = res.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
+                          ?: throw IllegalStateException(res.optJSONObject("error")?.optString("message") ?: "Bo'sh javob")
+                      contents.put(content)
+                      val parts = content.optJSONArray("parts") ?: JSONArray()
+                      val calls = ArrayList<Pair<String, JSONObject>>()
+                      val textOut = StringBuilder()
+                      for (i in 0 until parts.length()) {
+                          val p = parts.optJSONObject(i) ?: continue
+                          val t = p.optString("text")
+                          if (t.isNotBlank()) textOut.append(t).append(' ')
+                          p.optJSONObject("functionCall")?.let { fc ->
+                              calls.add(fc.optString("name") to (fc.optJSONObject("args") ?: JSONObject()))
+                          }
+                      }
+                      if (calls.isEmpty()) return cleanText(textOut.toString()).ifBlank { "Bajarildi!" }
+                      val respParts = JSONArray()
+                      for ((name, args) in calls) {
+                          val out = execTool(context, name, args)
+                          respParts.put(JSONObject().put("functionResponse", JSONObject()
+                              .put("name", name).put("response", JSONObject().put("result", out))))
+                      }
+                      contents.put(JSONObject().put("role", "user").put("parts", respParts))
+                  }
+                  return "Vazifa bosqichlari yakunlandi!"
+              }
+
+              private suspend fun runGroqLoop(context: Context, key: String, sys: String, user: String): String {
+                  val msgs = JSONArray()
+                      .put(JSONObject().put("role", "system").put("content", sys))
+                      .put(JSONObject().put("role", "user").put("content", user))
+                  repeat(18) {
+                      val body = JSONObject().put("model", GROQ_SMART).put("messages", msgs)
+                          .put("tools", openAiTools()).put("tool_choice", "auto").put("temperature", 0.55).put("max_tokens", 1_200)
+                      val res = withContext(Dispatchers.IO) {
+                          post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5"), body)
+                      }
+                      val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+                          ?: throw IllegalStateException("Groq xatosi")
+                      val calls = msg.optJSONArray("tool_calls")
+                      if (calls == null || calls.length() == 0) {
+                          return cleanText(msg.optString("content")).ifBlank { "Bajarildi!" }
+                      }
+                      msgs.put(msg)
+                      for (i in 0 until calls.length()) {
+                          val c = calls.optJSONObject(i) ?: continue
+                          val fn = c.optJSONObject("function") ?: continue
+                          val args = try { JSONObject(fn.optString("arguments", "{}")) } catch (_: Exception) { JSONObject() }
+                          val out = execTool(context, fn.optString("name"), args)
+                          msgs.put(JSONObject().put("role", "tool").put("tool_call_id", c.optString("id")).put("content", out))
+                      }
+                  }
+                  return "Vazifa bosqichlari yakunlandi!"
+              }
+
+              /** Local On-Device LLM Agent Loop (supports both native tool_calls and JSON action blocks for small 1.5B-3B models). */
+              private suspend fun runLocalLlmLoop(context: Context, localUrl: String, sys: String, user: String): String {
+                  val localSys = "$sys\nAgar vosita ishlatmoqchi bo'lsang, FAQAT JSON qaytar: {\"tool\":\"vosita_nomi\",\"args\":{...}}. Aks holda oddiy o'zbekcha javob yoz."
+                  val msgs = JSONArray()
+                      .put(JSONObject().put("role", "system").put("content", localSys))
+                      .put(JSONObject().put("role", "user").put("content", user))
+
+                  repeat(8) {
+                      val body = JSONObject().put("model", "local-model").put("messages", msgs)
+                          .put("tools", openAiTools()).put("temperature", 0.5).put("max_tokens", 700)
+                      val res = withContext(Dispatchers.IO) {
+                          post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5"), body)
+                      }
+                      val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+                          ?: throw IllegalStateException("Local LLM xatosi")
+                      val calls = msg.optJSONArray("tool_calls")
+                      if (calls != null && calls.length() > 0) {
+                          msgs.put(msg)
+                          for (i in 0 until calls.length()) {
+                              val c = calls.optJSONObject(i) ?: continue
+                              val fn = c.optJSONObject("function") ?: continue
+                              val args = try { JSONObject(fn.optString("arguments", "{}")) } catch (_: Exception) { JSONObject() }
+                              val out = execTool(context, fn.optString("name"), args)
+                              msgs.put(JSONObject().put("role", "tool").put("tool_call_id", c.optString("id")).put("content", out))
+                          }
+                      } else {
+                          val content = msg.optString("content").trim()
+                          val jsonSlice = content.substringAfter('{', "").substringBeforeLast('}', "")
+                          if (jsonSlice.contains("\"tool\"")) {
+                              try {
+                                  val j = JSONObject("{$jsonSlice}")
+                                  val tName = j.optString("tool")
+                                  val tArgs = j.optJSONObject("args") ?: JSONObject()
+                                  if (tName.isNotBlank()) {
+                                      val out = execTool(context, tName, tArgs)
+                                      msgs.put(JSONObject().put("role", "assistant").put("content", content))
+                                      msgs.put(JSONObject().put("role", "user").put("content", "Vosita natijasi: $out. Endi foydalanuvchiga yakuniy javob ber."))
+                                      return@repeat
+                                  }
+                              } catch (_: Exception) {}
+                          }
+                          return cleanText(content).ifBlank { "Bajarildi!" }
+                      }
+                  }
+                  return "Lokal AI vazifani yakunladi!"
+              }
+
+              private suspend fun execTool(context: Context, name: String, args: JSONObject): String {
+                  val acc = YunaAccessibilityService.instance
+                  val overlay = YunaOverlayService.instance
+                  return try {
+                      when (name) {
+                          "perceive_screen" -> acc?.perceiveFullScreen(85) ?: "Accessibility yoqilmagan"
+                          "ui_interact" -> acc?.interact(
+                              mode = args.optString("mode"),
+                              textQuery = args.optString("text_query"),
+                              x1 = args.optDouble("x1", -1.0).toFloat(),
+                              y1 = args.optDouble("y1", -1.0).toFloat(),
+                              x2 = args.optDouble("x2", -1.0).toFloat(),
+                              y2 = args.optDouble("y2", -1.0).toFloat(),
+                              inputText = args.optString("input_text"),
+                              durationMs = args.optLong("duration_ms", 280L)
+                          ) ?: "Accessibility yoqilmagan"
+                          "system_key" -> if (acc?.globalAction(args.optString("action")) == true) "Bajarildi" else "Accessibility yoqilmagan"
+                          "launch_intent" -> launchUniversalIntent(context, args)
+                          "list_installed_apps" -> {
+                              val q = args.optString("query").trim().lowercase()
+                              val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                              context.packageManager.queryIntentActivities(intent, 0)
+                                  .mapNotNull {
+                                      val lbl = it.loadLabel(context.packageManager).toString()
+                                      val pkg = it.activityInfo.packageName
+                                      if (q.isNotBlank() && !lbl.lowercase().contains(q) && !pkg.lowercase().contains(q)) null
+                                      else "$lbl -> $pkg"
+                                  }.distinct().sorted().take(65).joinToString("\n").ifBlank { "Topilmadi" }
+                          }
+                          "device_hardware" -> handleHardware(context, args.optString("command"), args.optString("value"))
+                          "http_fetch" -> withContext(Dispatchers.IO) {
+                              httpFetchRaw(
+                                  args.optString("url"),
+                                  args.optString("method", "GET"),
+                                  args.optString("body", "")
+                              )
+                          }
+                          "run_js" -> overlay?.evalBrainJs(args.optString("code")) ?: "Overlay faol emas"
+                          "body_control" -> {
+                              overlay?.applyBrainBody(args.optString("motion"), args.optString("emote"))
+                              "Tana holati yangilandi"
+                          }
+                          "schedule_autonomous_task" -> {
+                              val sec = args.optLong("delay_seconds", 10L).coerceIn(1L, 86_400L)
+                              val instr = args.optString("instruction")
+                              overlay?.scheduleAutonomousGoal(sec, instr)
+                              "Rejalashtirildi ($sec soniyadan keyin)"
+                          }
+                          "learn_skill" -> {
+                              val sName = args.optString("skill_name").trim()
+                              val strat = args.optString("strategy").trim()
+                              if (sName.isNotBlank() && strat.isNotBlank()) {
+                                  saveSkill(context, "$sName: $strat")
+                                  "Yangi ko'nikma miyaga saqlandi!"
+                              } else "Bo'sh ko'nikma"
+                          }
+                          "remember_fact" -> {
+                              saveMemory(context, args.optString("fact"))
+                              "Xotiraga saqlandi"
+                          }
+                          else -> "Noma'lum vosita: $name"
+                      }
+                  } catch (e: Exception) {
+                      "Xato: ${e.message}"
+                  }
+              }
+
+              private fun launchUniversalIntent(context: Context, args: JSONObject): String {
+                  val pkg = args.optString("package_name").trim()
+                  val uriStr = args.optString("uri").trim()
+                  val actionStr = args.optString("action").trim()
+                  val extraText = args.optString("extra_text")
+
+                  val intent = if (pkg.isNotBlank() && uriStr.isBlank() && actionStr.isBlank()) {
+                      context.packageManager.getLaunchIntentForPackage(pkg)
+                          ?: return "Ilova topilmadi: $pkg"
+                  } else {
+                      val act = actionStr.ifBlank { if (uriStr.isNotBlank()) Intent.ACTION_VIEW else Intent.ACTION_MAIN }
+                      Intent(act).apply {
+                          if (uriStr.isNotBlank()) data = Uri.parse(uriStr)
+                          if (pkg.isNotBlank()) `package` = pkg
+                          if (extraText.isNotBlank()) putExtra(Intent.EXTRA_TEXT, extraText)
+                      }
+                  }
+                  intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  context.startActivity(intent)
+                  return "Intent ishga tushirildi"
+              }
+
+              private fun handleHardware(context: Context, cmd: String, value: String): String {
+                  val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                  val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  return when (cmd.lowercase()) {
+                      "torch_on", "torch_off" -> {
+                          if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                              "Kamera ruxsati kerak"
+                          } else {
+                              val cam = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                              val id = cam.cameraIdList.firstOrNull { cam.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+                              if (id != null) {
+                                  cam.setTorchMode(id, cmd.equals("torch_on", true))
+                                  if (cmd.equals("torch_on", true)) "Fonar yoqildi" else "Fonar o'chirildi"
+                              } else "Fonar yo'q"
+                          }
+                      }
+                      "vol_up" -> { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI); "Ovoz ko'tarildi" }
+                      "vol_down" -> { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI); "Ovoz pasaytirildi" }
+                      "vol_mute" -> { if (Build.VERSION.SDK_INT >= 23) am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI); "Ovozsiz rejim" }
+                      "vol_unmute" -> { if (Build.VERSION.SDK_INT >= 23) am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI); "Ovoz yoqildi" }
+                      "media_play_pause" -> {
+                          am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+                          am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+                          "Media Play/Pause"
+                      }
+                      "media_next" -> {
+                          am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT))
+                          am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_NEXT))
+                          "Keyingi trek"
+                      }
+                      "media_prev" -> {
+                          am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+                          am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+                          "Oldingi trek"
+                      }
+                      "vibrate" -> {
+                          @Suppress("DEPRECATION")
+                          val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                          if (Build.VERSION.SDK_INT >= 26) vib?.vibrate(VibrationEffect.createOneShot(220, VibrationEffect.DEFAULT_AMPLITUDE))
+                          "Vibratsiya"
+                      }
+                      "clipboard_set" -> { cm.setPrimaryClip(ClipData.newPlainText("Yuna", value)); "Nusxalandi" }
+                      "clipboard_get" -> cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty().ifBlank { "Clipboard bo'sh" }
+                      "telemetry" -> {
+                          val conn = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                          val caps = conn.getNetworkCapabilities(conn.activeNetwork)
+                          val net = when {
+                              caps == null -> "Oflayn"
+                              caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                              caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobil internet"
+                              else -> "Tarmoq faol"
+                          }
+                          "${buildSensorySnapshot(context)} | Tarmoq: $net"
+                      }
+                      else -> "Noma'lum apparat buyrug'i"
+                  }
+              }
+
+              private fun httpFetchRaw(urlStr: String, method: String, bodyStr: String): String {
+                  val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                      requestMethod = method.uppercase()
+                      connectTimeout = 12_000
+                      readTimeout = 20_000
+                      setRequestProperty("User-Agent", "Mozilla/5.0 YunaAgent/3.5")
+                      if (bodyStr.isNotBlank() && requestMethod != "GET") {
+                          doOutput = true
+                          setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                      }
+                  }
+                  return try {
+                      if (conn.doOutput) conn.outputStream.use { it.write(bodyStr.toByteArray(Charsets.UTF_8)) }
+                      val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                      val text = stream?.use { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
+                      "HTTP ${conn.responseCode}:\n${text.take(2_500)}"
+                  } finally {
+                      conn.disconnect()
+                  }
+              }
+
+              fun saveSkill(context: Context, entry: String) {
+                  val clean = entry.trim().take(360)
+                  if (clean.isBlank()) return
+                  val arr = try { JSONArray(YunaSecureStore.get(context, SKILLS_KEY) ?: "[]") } catch (_: Exception) { JSONArray() }
+                  arr.put(clean)
+                  val out = JSONArray()
+                  for (i in max(0, arr.length() - 50) until arr.length()) out.put(arr.get(i))
+                  YunaSecureStore.put(context, SKILLS_KEY, out.toString())
+              }
+
+              fun getSkillsList(context: Context): List<String> {
+                  val arr = try { JSONArray(YunaSecureStore.get(context, SKILLS_KEY) ?: "[]") } catch (_: Exception) { JSONArray() }
+                  return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+              }
+
+              fun clearSkills(context: Context) {
+                  YunaSecureStore.put(context, SKILLS_KEY, "[]")
+              }
+
+              fun saveMemory(context: Context, fact: String) {
+                  val clean = fact.trim().take(300)
+                  if (clean.isBlank()) return
+                  val arr = try { JSONArray(YunaSecureStore.get(context, MEMORY_KEY) ?: "[]") } catch (_: Exception) { JSONArray() }
+                  arr.put(clean)
+                  val out = JSONArray()
+                  for (i in max(0, arr.length() - 60) until arr.length()) out.put(arr.get(i))
+                  YunaSecureStore.put(context, MEMORY_KEY, out.toString())
+              }
+
+              fun getMemoriesList(context: Context): List<String> {
+                  val arr = try { JSONArray(YunaSecureStore.get(context, MEMORY_KEY) ?: "[]") } catch (_: Exception) { JSONArray() }
+                  return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+              }
+
+              private fun rememberChat(context: Context, q: String, a: String) {
+                  val arr = try { JSONArray(YunaSecureStore.get(context, CHAT_KEY) ?: "[]") } catch (_: Exception) { JSONArray() }
+                  arr.put(JSONObject().put("q", q.take(300)).put("a", a.take(400)))
+                  val out = JSONArray()
+                  for (i in max(0, arr.length() - 10) until arr.length()) out.put(arr.get(i))
+                  YunaSecureStore.put(context, CHAT_KEY, out.toString())
+              }
+
+              private fun recentChat(context: Context, count: Int): List<String> {
+                  val arr = try { JSONArray(YunaSecureStore.get(context, CHAT_KEY) ?: "[]") } catch (_: Exception) { JSONArray() }
+                  return (max(0, arr.length() - count) until arr.length()).mapNotNull {
+                      val o = arr.optJSONObject(it) ?: return@mapNotNull null
+                      "Sen: ${o.optString("q")}\nYuna: ${o.optString("a")}"
+                  }
+              }
+
+              private fun cleanText(raw: String): String = raw
+                  .replace(Regex("```[\\s\\S]*?```"), " ")
+                  .replace(Regex("[*#>`_~]"), "")
+                  .replace(Regex("\\s+"), " ")
+                  .trim()
+                  .take(450)
+
+              private fun post(url: String, headers: Map<String, String>, body: JSONObject): JSONObject {
+                  val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                      requestMethod = "POST"
+                      connectTimeout = 15_000
+                      readTimeout = 35_000
+                      doOutput = true
+                      setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                      headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                  }
+                  try {
+                      conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                      val code = conn.responseCode
+                      val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                      val text = stream?.use { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
+                      if (code !in 200..299) {
+                          val msg = try { JSONObject(text).optJSONObject("error")?.optString("message") ?: text } catch (_: Exception) { text }
+                          throw IllegalStateException("HTTP $code: ${msg.take(160)}")
+                      }
+                      return JSONObject(text)
+                  } finally {
+                      conn.disconnect()
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/yuna/live2dos/YunaOverlayService.kt <<'EOF'
+          package com.yuna.live2dos
+
+          import android.Manifest
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.content.pm.PackageManager
+          import android.content.pm.ServiceInfo
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.os.BatteryManager
+          import android.os.Build
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import android.os.SystemClock
+          import android.speech.RecognitionListener
+          import android.speech.RecognizerIntent
+          import android.speech.SpeechRecognizer
+          import android.speech.tts.TextToSpeech
+          import android.speech.tts.UtteranceProgressListener
+          import android.view.Gravity
+          import android.view.MotionEvent
+          import android.view.ScaleGestureDetector
+          import android.view.View
+          import android.view.ViewConfiguration
+          import android.view.WindowManager
+          import android.view.inputmethod.EditorInfo
+          import android.view.inputmethod.InputMethodManager
+          import android.webkit.JavascriptInterface
+          import android.webkit.WebChromeClient
+          import android.webkit.WebSettings
+          import android.webkit.WebView
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.FrameLayout
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import androidx.core.app.NotificationCompat
+          import androidx.core.content.ContextCompat
+          import kotlinx.coroutines.CompletableDeferred
+          import kotlinx.coroutines.CoroutineScope
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.SupervisorJob
+          import kotlinx.coroutines.cancel
+          import kotlinx.coroutines.launch
+          import kotlinx.coroutines.withContext
+          import kotlinx.coroutines.withTimeoutOrNull
+          import java.util.Locale
+          import kotlin.math.abs
+          import kotlin.math.max
+          import kotlin.random.Random
+
+          class YunaOverlayService : Service() {
+              companion object {
+                  @Volatile var instance: YunaOverlayService? = null
+                      private set
+                  private const val CHANNEL_ID = "yuna_v35_channel"
+                  private const val NOTIF_ID = 7035
+                  const val ACTION_STOP = "com.yuna.live2dos.STOP"
+              }
+
+              private val handler = Handler(Looper.getMainLooper())
+              private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+              private lateinit var wm: WindowManager
+              private lateinit var root: FrameLayout
+              private lateinit var stageView: WebView
+              private lateinit var brainWebView: WebView
+              private lateinit var bubble: TextView
+              private lateinit var quickRing: LinearLayout
+              private lateinit var commandBar: LinearLayout
+              private lateinit var inputField: EditText
+              private lateinit var params: WindowManager.LayoutParams
+              private lateinit var scaleDetector: ScaleGestureDetector
+
+              private var speechRecognizer: SpeechRecognizer? = null
+              private var tts: TextToSpeech? = null
+              private var ttsReady = false
+              private var receiversRegistered = false
+
+              private var stageW = 0
+              private var stageH = 0
+              private var rootW = 0
+              private var rootH = 0
+              private var screenW = 0
+              private var screenH = 0
+              private var safeTop = 0
+              private var safeBottom = 0
+
+              private var x = 0f
+              private var y = 0f
+              private var vx = 0f
+              private var vy = 0f
+              private var jumpTargetX = 0f
+              private var jumpTargetY = 0f
+              private var climbTargetY = 0f
+              private var wallSide = 0
+              private var facing = -1
+              private var state = "idle"
+              private var expanded = false
+              private var quickOpen = false
+              private var dragging = false
+              private var pinching = false
+
+              private var downRawX = 0f
+              private var downRawY = 0f
+              private var downWinX = 0f
+              private var downWinY = 0f
+              private var downAt = 0L
+              private var lastTapAt = 0L
+              private var patStrokes = 0
+              private var lastPatDir = 0
+              private var lastPatX = 0f
+
+              private var lastFrameAt = 0L
+              private var nextBrainTickAt = 0L
+              private var perchReleaseAt = 0L
+              private var lastKeyboardTop = -1
+              private var bubbleHideAt = 0L
+              private var lastBattery = -1
+              private var fgLabel = "Bosh ekran"
+              private var sizeScale = 1f
+              private var activeAlpha = 0.98f
+              private var idleAlpha = 0.88f
+              private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop.toFloat() }
+
+              private val longPressRunnable = Runnable {
+                  if (!dragging && !pinching) toggleQuickMenu(true)
+              }
+
+              private val settingsReceiver = object : BroadcastReceiver() {
+                  override fun onReceive(context: Context?, intent: Intent?) = applySettings(reloadModel = true)
+              }
+
+              private val batteryReceiver = object : BroadcastReceiver() {
+                  override fun onReceive(context: Context?, intent: Intent?) {
+                      val lvl = batteryLevel(intent)
+                      if (lvl >= 0) {
+                          val prev = lastBattery
+                          lastBattery = lvl
+                          if (prev > 20 && lvl <= 20) {
+                              triggerAutonomousThink("battery", "Quvvat $lvl% ga tushdi")
+                          }
+                      }
+                  }
+              }
+
+              private val loop = object : Runnable {
+                  override fun run() {
+                      if (!::root.isInitialized || !root.isAttachedToWindow) return
+                      val now = SystemClock.elapsedRealtime()
+                      val dt = if (lastFrameAt == 0L) 0.016f else ((now - lastFrameAt).coerceIn(8L, 48L) / 1_000f)
+                      lastFrameAt = now
+
+                      stepPhysics(now, dt)
+                      syncWindow()
+
+                      if (bubbleHideAt > 0L && now >= bubbleHideAt && bubble.visibility == View.VISIBLE) {
+                          bubble.visibility = View.GONE
+                          bubbleHideAt = 0L
+                      }
+
+                      if (now >= nextBrainTickAt) {
+                          nextBrainTickAt = now + Random.nextLong(22_000L, 42_000L)
+                          triggerAutonomousThink("ambient_will", "Atrofni kuzatib o'zi qaror qilyapti")
+                      }
+
+                      handler.postDelayed(this, 16L)
+                  }
+              }
+
+              override fun onCreate() {
+                  super.onCreate()
+                  instance = this
+                  wm = getSystemService(WINDOW_SERVICE) as WindowManager
+                  createChannel()
+                  startFg(false)
+                  initTts()
+                  initBrainJsEngine()
+                  registerAll()
+                  lastBattery = batteryLevel(registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
+                  if (android.provider.Settings.canDrawOverlays(this)) buildOverlay()
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  if (intent?.action == ACTION_STOP) {
+                      stopSelf()
+                      return START_NOT_STICKY
+                  }
+                  if (!android.provider.Settings.canDrawOverlays(this)) {
+                      stopSelf()
+                      return START_NOT_STICKY
+                  }
+                  if (!::root.isInitialized) buildOverlay()
+                  return START_STICKY
+              }
+
+              private fun initBrainJsEngine() {
+                  brainWebView = WebView(this).apply {
+                      settings.javaScriptEnabled = true
+                  }
+              }
+
+              suspend fun evalBrainJs(code: String): String = withContext(Dispatchers.Main.immediate) {
+                  if (!::brainWebView.isInitialized) return@withContext "JS dvigatel tayyor emas"
+                  val def = CompletableDeferred<String>()
+                  brainWebView.evaluateJavascript("(function(){ try { return String(eval(${org.json.JSONObject.quote(code)})); } catch(e){ return 'JS Error: ' + e; } })()") { res ->
+                      def.complete(res ?: "null")
+                  }
+                  withTimeoutOrNull(4_000L) { def.await() } ?: "JS timeout"
+              }
+
+              fun scheduleAutonomousGoal(delaySeconds: Long, instruction: String) {
+                  handler.postDelayed({
+                      if (instruction.isNotBlank()) executeOpenGoal(instruction)
+                  }, delaySeconds * 1_000L)
+              }
+
+              fun applyBrainBody(motion: String, emote: String) {
+                  handler.post {
+                      val floor = floorY()
+                      when (motion.lowercase()) {
+                          "walk" -> {
+                              val dir = if (Random.nextBoolean()) 1 else -1
+                              setFacing(dir)
+                              vx = dir * dp(44).toFloat()
+                              setState("walk")
+                          }
+                          "jump_perch" -> {
+                              val perches = try { YunaAccessibilityService.instance?.getPerchCandidates().orEmpty() } catch (_: Exception) { emptyList() }
+                              val target = perches.filter { it.top - rootH > safeTop && it.top - rootH < floor - dp(40) }.randomOrNull()
+                              if (target != null) {
+                                  jumpTargetX = (target.centerX() - rootW / 2f).coerceIn(0f, max(0, screenW - rootW).toFloat())
+                                  jumpTargetY = (target.top - rootH).toFloat()
+                                  launchJumpTo(jumpTargetX, jumpTargetY)
+                              } else {
+                                  setState("sit")
+                              }
+                          }
+                          "peek" -> {
+                              wallSide = if (x < screenW / 2f) -1 else 1
+                              climbTargetY = Random.nextInt(safeTop + dp(50), max(safeTop + dp(70), (floor - dp(90)).toInt())).toFloat()
+                              setState("wall_climb")
+                          }
+                          "sit", "sleep", "dance", "idle" -> setState(motion.lowercase())
+                      }
+                      if (emote.isNotBlank() && emote != "none") {
+                          evalJs("window.YunaStage && window.YunaStage.triggerEmote('${emote.replace("'", "")}')")
+                      }
+                  }
+              }
+
+              private fun startFg(mic: Boolean) {
+                  val stopPi = PendingIntent.getService(
+                      this, 0, Intent(this, YunaOverlayService::class.java).setAction(ACTION_STOP),
+                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                  )
+                  val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                      .setSmallIcon(android.R.drawable.ic_dialog_info)
+                      .setContentTitle("Yuna Live2D OS v3.5")
+                      .setContentText("Yuna gibrid AI ongi bilan faol ishlayapti")
+                      .setOngoing(true)
+                      .addAction(android.R.drawable.ic_media_pause, "To'xtatish", stopPi)
+                      .build()
+                  try {
+                      if (Build.VERSION.SDK_INT >= 34) {
+                          val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                              (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+                          startForeground(NOTIF_ID, notif, type)
+                      } else {
+                          startForeground(NOTIF_ID, notif)
+                      }
+                  } catch (_: Exception) {
+                      if (!mic) stopSelf()
+                  }
+              }
+
+              private fun createChannel() {
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      getSystemService(NotificationManager::class.java).createNotificationChannel(
+                          NotificationChannel(CHANNEL_ID, "Yuna Live2D OS", NotificationManager.IMPORTANCE_LOW)
+                      )
+                  }
+              }
+
+              private fun registerAll() {
+                  try {
+                      ContextCompat.registerReceiver(this, settingsReceiver, IntentFilter(YunaPrefs.ACTION_SETTINGS_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+                      ContextCompat.registerReceiver(this, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+                      receiversRegistered = true
+                  } catch (_: Exception) {}
+              }
+
+              private fun buildOverlay() {
+                  if (::root.isInitialized && root.isAttachedToWindow) return
+                  readScreen()
+                  sizeScale = YunaPrefs.sizeScale(this)
+                  activeAlpha = YunaPrefs.activeOpacity(this)
+                  idleAlpha = YunaPrefs.idleOpacity(this)
+
+                  stageW = dp((80f * sizeScale).toInt())
+                  stageH = dp((118f * sizeScale).toInt())
+                  rootW = max(dp(195), stageW + dp(46))
+                  rootH = stageH + dp(78)
+
+                  root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
+
+                  stageView = WebView(this).apply {
+                      setBackgroundColor(Color.TRANSPARENT)
+                      settings.javaScriptEnabled = true
+                      settings.domStorageEnabled = true
+                      settings.allowFileAccess = true
+                      settings.allowFileAccessFromFileURLs = true
+                      settings.allowUniversalAccessFromFileURLs = true
+                      settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                      webChromeClient = WebChromeClient()
+                      addJavascriptInterface(Bridge(), "YunaBridge")
+                      isVerticalScrollBarEnabled = false
+                      isHorizontalScrollBarEnabled = false
+                      overScrollMode = View.OVER_SCROLL_NEVER
+                      setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                  }
+                  root.addView(stageView, FrameLayout.LayoutParams(stageW, stageH, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+
+                  bubble = TextView(this).apply {
+                      setTextColor(Color.WHITE)
+                      textSize = 12f
+                      typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                      setPadding(dp(11), dp(7), dp(11), dp(7))
+                      maxLines = 4
+                      maxWidth = dp(240)
+                      background = GradientDrawable().apply {
+                          setColor(Color.argb(238, 15, 19, 32))
+                          cornerRadius = dp(14).toFloat()
+                          setStroke(dp(1), Color.argb(130, 125, 150, 255))
+                      }
+                      elevation = dp(8).toFloat()
+                      gravity = Gravity.CENTER
+                      visibility = View.GONE
+                  }
+                  root.addView(bubble, FrameLayout.LayoutParams(
+                      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                      Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                  ).apply { topMargin = dp(2) })
+
+                  quickRing = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER
+                      setPadding(dp(5), dp(4), dp(5), dp(4))
+                      background = GradientDrawable().apply {
+                          setColor(Color.argb(242, 18, 22, 38))
+                          cornerRadius = dp(14).toFloat()
+                          setStroke(dp(1), Color.argb(135, 120, 145, 245))
+                      }
+                      visibility = View.GONE
+                      elevation = dp(9).toFloat()
+                  }
+                  quickRing.addView(chipBtn("👁 Ekran") {
+                      toggleQuickMenu(false)
+                      executeOpenGoal("Ekranda nima bor?")
+                  })
+                  quickRing.addView(chipBtn("💬 Buyruq") {
+                      toggleQuickMenu(false)
+                      showCommandBar(true)
+                  })
+                  quickRing.addView(chipBtn("🧠 O'yla") {
+                      toggleQuickMenu(false)
+                      triggerAutonomousThink("manual_nudge", "Foydalanuvchi hozir nima o'ylayotganingni so'radi")
+                  })
+                  quickRing.addView(chipBtn("🎭 Model") {
+                      toggleQuickMenu(false)
+                      val next = if (YunaPrefs.modelId(this) == "hiyori") "haru" else "hiyori"
+                      YunaPrefs.setModelId(this, next)
+                      evalJs("window.YunaStage && window.YunaStage.setModel('$next')")
+                  })
+                  root.addView(quickRing, FrameLayout.LayoutParams(
+                      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                      Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                  ).apply { topMargin = dp(4) })
+
+                  commandBar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(6), dp(4), dp(6), dp(4))
+                      background = GradientDrawable().apply {
+                          setColor(Color.argb(245, 15, 19, 32))
+                          cornerRadius = dp(14).toFloat()
+                          setStroke(dp(1), Color.argb(135, 125, 150, 255))
+                      }
+                      visibility = View.GONE
+                      elevation = dp(10).toFloat()
+                  }
+                  inputField = EditText(this).apply {
+                      hint = "Yunaga istalgan vazifa ber..."
+                      textSize = 12.5f
+                      setTextColor(Color.WHITE)
+                      setHintTextColor(Color.parseColor("#8C99BE"))
+                      singleLine = true
+                      background = null
+                      setPadding(dp(8), 0, dp(4), 0)
+                      imeOptions = EditorInfo.IME_ACTION_SEND
+                      setOnEditorActionListener { _, _, _ -> submitText(); true }
+                  }
+                  commandBar.addView(inputField, LinearLayout.LayoutParams(0, dp(38), 1f))
+                  commandBar.addView(chipBtn("➤") { submitText() })
+                  commandBar.addView(chipBtn("🎙") { startVoice() })
+                  commandBar.addView(chipBtn("✕") { hideCommandBar() })
+                  root.addView(commandBar, FrameLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                      Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                  ).apply { topMargin = dp(2); leftMargin = dp(4); rightMargin = dp(4) })
+
+                  params = WindowManager.LayoutParams(
+                      rootW, rootH,
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                      PixelFormat.TRANSLUCENT
+                  ).apply {
+                      gravity = Gravity.TOP or Gravity.LEFT
+                      x = max(0, screenW - rootW - dp(8))
+                      y = max(safeTop, screenH - rootH - dp(20))
+                      softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                  }
+                  x = params.x.toFloat()
+                  y = params.y.toFloat()
+
+                  wm.addView(root, params)
+                  setupGestures()
+                  stageView.loadUrl("file:///android_asset/stage.html")
+                  lastFrameAt = 0L
+                  nextBrainTickAt = SystemClock.elapsedRealtime() + 4_000L
+                  handler.post(loop)
+              }
+
+              private fun setupGestures() {
+                  scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                      override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                          pinching = true
+                          handler.removeCallbacks(longPressRunnable)
+                          return true
+                      }
+                      override fun onScale(detector: ScaleGestureDetector): Boolean {
+                          val nextPct = ((sizeScale * detector.scaleFactor) * 100f).toInt().coerceIn(40, 160)
+                          YunaPrefs.setSizeScale(this@YunaOverlayService, nextPct)
+                          applySettings(reloadModel = false)
+                          return true
+                      }
+                      override fun onScaleEnd(detector: ScaleGestureDetector) {
+                          pinching = false
+                      }
+                  })
+
+                  stageView.setOnTouchListener { v, ev ->
+                      scaleDetector.onTouchEvent(ev)
+                      if (pinching) return@setOnTouchListener true
+
+                      val nx = ((ev.x / max(1, v.width)) * 2f - 1f).coerceIn(-1f, 1f)
+                      val ny = ((ev.y / max(1, v.height)) * 2f - 1f).coerceIn(-1f, 1f)
+                      evalJs("window.YunaStage && window.YunaStage.setLookTarget($nx, $ny)")
+
+                      when (ev.actionMasked) {
+                          MotionEvent.ACTION_DOWN -> {
+                              dragging = false
+                              patStrokes = 0
+                              lastPatDir = 0
+                              lastPatX = ev.x
+                              downRawX = ev.rawX
+                              downRawY = ev.rawY
+                              downWinX = x
+                              downWinY = y
+                              downAt = SystemClock.elapsedRealtime()
+                              if (quickOpen) toggleQuickMenu(false)
+                              handler.removeCallbacks(longPressRunnable)
+                              handler.postDelayed(longPressRunnable, 450L)
+                              true
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              val dx = ev.rawX - downRawX
+                              val dy = ev.rawY - downRawY
+                              val isHeadZone = ev.y < v.height * 0.36f
+                              if (!dragging && isHeadZone && abs(dy) < dp(14) && abs(ev.x - lastPatX) > dp(6)) {
+                                  val dir = if (ev.x > lastPatX) 1 else -1
+                                  if (dir != lastPatDir) {
+                                      lastPatDir = dir
+                                      patStrokes++
+                                  }
+                                  lastPatX = ev.x
+                                  if (patStrokes >= 3) {
+                                      handler.removeCallbacks(longPressRunnable)
+                                      patStrokes = 0
+                                      evalJs("window.YunaStage && window.YunaStage.triggerEmote('blush')")
+                                      triggerAutonomousThink("head_pat", "Boshini silab erkalashdi")
+                                  }
+                                  return@setOnTouchListener true
+                              }
+
+                              if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                                  dragging = true
+                                  handler.removeCallbacks(longPressRunnable)
+                                  lastTapAt = 0L
+                                  wallSide = 0
+                                  setState("drag")
+                              }
+                              if (dragging) {
+                                  x = downWinX + dx
+                                  y = downWinY + dy
+                                  clampInBounds(allowPeek = true)
+                                  syncWindow()
+                              }
+                              true
+                          }
+                          MotionEvent.ACTION_UP -> {
+                              handler.removeCallbacks(longPressRunnable)
+                              evalJs("window.YunaStage && window.YunaStage.setLookTarget(0, 0)")
+                              if (dragging) {
+                                  val elapsed = max(1L, SystemClock.elapsedRealtime() - downAt)
+                                  vx = ((ev.rawX - downRawX) / elapsed * 1_000f).coerceIn(-1_850f, 1_850f)
+                                  vy = ((ev.rawY - downRawY) / elapsed * 1_000f).coerceIn(-1_600f, 1_850f)
+                                  setState("fall")
+                                  if (abs(vx) + abs(vy) > 1_250f) {
+                                      evalJs("window.YunaStage && window.YunaStage.triggerEmote('surprised')")
+                                      triggerAutonomousThink("throw", "Havoga uloqtirib yuborishdi")
+                                  }
+                              } else {
+                                  val now = SystemClock.elapsedRealtime()
+                                  if (now - lastTapAt in 1L..310L) {
+                                      lastTapAt = 0L
+                                      if (expanded) hideCommandBar() else showCommandBar(true)
+                                  } else {
+                                      lastTapAt = now
+                                      handler.postDelayed({
+                                          if (lastTapAt == now) {
+                                              lastTapAt = 0L
+                                              if (state == "sleep") setState("idle")
+                                              triggerAutonomousThink("tap", "Ekranda turtib qo'yishdi")
+                                          }
+                                      }, 315L)
+                                  }
+                              }
+                              dragging = false
+                              true
+                          }
+                          MotionEvent.ACTION_CANCEL -> {
+                              handler.removeCallbacks(longPressRunnable)
+                              dragging = false
+                              true
+                          }
+                          else -> true
+                      }
+                  }
+              }
+
+              private fun stepPhysics(now: Long, dt: Float) {
+                  if (dragging || pinching) return
+                  val floor = floorY()
+
+                  val kbTop = YunaAccessibilityService.instance?.getKeyboardTop() ?: -1
+                  if (kbTop > 0 && lastKeyboardTop <= 0 && state !in setOf("fall", "jump_perch")) {
+                      jumpTargetX = x.coerceIn(0f, max(0, screenW - rootW).toFloat())
+                      jumpTargetY = (kbTop - rootH).toFloat().coerceIn(safeTop.toFloat(), floor.toFloat())
+                      launchJumpTo(jumpTargetX, jumpTargetY)
+                  } else if (kbTop <= 0 && lastKeyboardTop > 0 && state == "perch") {
+                      evalJs("window.YunaStage && window.YunaStage.triggerEmote('surprised')")
+                      vy = dp(70).toFloat()
+                      setState("fall")
+                  }
+                  lastKeyboardTop = kbTop
+
+                  when (state) {
+                      "fall" -> {
+                          vy += dp(1_680).toFloat() * dt
+                          x += vx * dt
+                          y += vy * dt
+                          vx *= (1f - 1.3f * dt).coerceAtLeast(0.84f)
+
+                          if (x < 0f) {
+                              x = 0f
+                              vx = abs(vx) * 0.6f
+                              setFacing(1)
+                          } else if (x > screenW - rootW) {
+                              x = (screenW - rootW).toFloat()
+                              vx = -abs(vx) * 0.6f
+                              setFacing(-1)
+                          }
+
+                          if (y >= floor) {
+                              y = floor
+                              val impact = vy
+                              vy = 0f
+                              if (impact > dp(950)) {
+                                  vx = 0f
+                                  setState("dizzy")
+                                  evalJs("window.YunaStage && window.YunaStage.triggerEmote('angry')")
+                              } else if (abs(vx) > dp(70)) {
+                                  setFacing(if (vx >= 0) 1 else -1)
+                                  vx = facing * dp(44).toFloat()
+                                  setState("walk")
+                              } else {
+                                  vx = 0f
+                                  setState("idle")
+                              }
+                          }
+                      }
+
+                      "jump_perch" -> {
+                          vy += dp(1_450).toFloat() * dt
+                          x += vx * dt
+                          y += vy * dt
+                          if (vy > 0f && y >= jumpTargetY) {
+                              x = jumpTargetX
+                              y = jumpTargetY
+                              vx = 0f
+                              vy = 0f
+                              setState("perch")
+                              perchReleaseAt = now + Random.nextLong(8_000L, 18_000L)
+                          } else if (y >= floor) {
+                              y = floor
+                              vx = 0f
+                              vy = 0f
+                              setState("idle")
+                          }
+                      }
+
+                      "perch" -> {
+                          if (now >= perchReleaseAt && kbTop <= 0) {
+                              vx = (if (Random.nextBoolean()) 1 else -1) * dp(35).toFloat()
+                              vy = -dp(130).toFloat()
+                              setState("fall")
+                          }
+                      }
+
+                      "walk" -> {
+                          x += vx * dt
+                          if (x <= 0f) {
+                              x = 0f
+                              setFacing(1)
+                              vx = dp(42).toFloat()
+                          } else if (x >= screenW - rootW) {
+                              x = (screenW - rootW).toFloat()
+                              setFacing(-1)
+                              vx = -dp(42).toFloat()
+                          }
+                      }
+
+                      "wall_climb" -> {
+                          val dirY = if (climbTargetY < y) -1f else 1f
+                          y += dirY * dp(54).toFloat() * dt
+                          if (abs(y - climbTargetY) < dp(5)) {
+                              y = climbTargetY
+                              setState("edge_peek")
+                              x = if (wallSide < 0) -stageW * 0.34f else (screenW - rootW + stageW * 0.34f)
+                          }
+                      }
+                  }
+
+                  val isDynamic = state in setOf("walk", "fall", "jump_perch", "wall_climb", "dance")
+                  if (::stageView.isInitialized) {
+                      stageView.alpha = if (isDynamic || expanded || quickOpen) activeAlpha else idleAlpha
+                  }
+              }
+
+              private fun launchJumpTo(tx: Float, ty: Float) {
+                  setFacing(if (tx >= x) 1 else -1)
+                  val flightTime = 0.52f
+                  val gravity = dp(1_450).toFloat()
+                  vx = (tx - x) / flightTime
+                  vy = ((ty - y) - 0.5f * gravity * flightTime * flightTime) / flightTime
+                  setState("jump_perch")
+              }
+
+              private fun setFacing(dir: Int) {
+                  facing = dir
+                  if (::stageView.isInitialized) stageView.scaleX = if (dir < 0) 1f else -1f
+              }
+
+              private fun setState(newState: String) {
+                  state = newState
+                  evalJs("window.YunaStage && window.YunaStage.setMotion('$newState')")
+              }
+
+              private fun applySettings(reloadModel: Boolean) {
+                  sizeScale = YunaPrefs.sizeScale(this)
+                  activeAlpha = YunaPrefs.activeOpacity(this)
+                  idleAlpha = YunaPrefs.idleOpacity(this)
+                  if (!::root.isInitialized || !root.isAttachedToWindow) return
+
+                  stageW = dp((80f * sizeScale).toInt())
+                  stageH = dp((118f * sizeScale).toInt())
+                  rootW = max(if (expanded) dp(270) else dp(195), stageW + dp(46))
+                  rootH = stageH + dp(if (expanded) 126 else 78)
+
+                  val slp = stageView.layoutParams as FrameLayout.LayoutParams
+                  slp.width = stageW
+                  slp.height = stageH
+                  stageView.layoutParams = slp
+
+                  params.width = rootW
+                  params.height = rootH
+                  clampInBounds(allowPeek = state == "edge_peek")
+                  try { wm.updateViewLayout(root, params) } catch (_: Exception) {}
+                  if (reloadModel) {
+                      val id = YunaPrefs.modelId(this)
+                      evalJs("window.YunaStage && window.YunaStage.setModel('$id')")
+                  }
+              }
+
+              private fun toggleQuickMenu(show: Boolean) {
+                  quickOpen = show
+                  quickRing.visibility = if (show) View.VISIBLE else View.GONE
+                  if (show) {
+                      bubble.visibility = View.GONE
+                      quickRing.bringToFront()
+                  }
+              }
+
+              private fun showCommandBar(focus: Boolean) {
+                  expanded = true
+                  quickOpen = false
+                  quickRing.visibility = View.GONE
+                  commandBar.visibility = View.VISIBLE
+                  rootW = max(dp(275), stageW + dp(46))
+                  rootH = stageH + dp(126)
+                  params.width = rootW
+                  params.height = rootH
+                  params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                  val blp = bubble.layoutParams as FrameLayout.LayoutParams
+                  blp.topMargin = dp(48)
+                  bubble.layoutParams = blp
+                  clampInBounds(allowPeek = false)
+                  try { wm.updateViewLayout(root, params) } catch (_: Exception) {}
+                  if (focus) {
+                      inputField.requestFocus()
+                      inputField.post {
+                          (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                              .showSoftInput(inputField, InputMethodManager.SHOW_IMPLICIT)
+                      }
+                  }
+              }
+
+              private fun hideCommandBar() {
+                  expanded = false
+                  commandBar.visibility = View.GONE
+                  rootW = max(dp(195), stageW + dp(46))
+                  rootH = stageH + dp(78)
+                  params.width = rootW
+                  params.height = rootH
+                  params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                  val blp = bubble.layoutParams as FrameLayout.LayoutParams
+                  blp.topMargin = dp(2)
+                  bubble.layoutParams = blp
+                  (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(inputField.windowToken, 0)
+                  inputField.clearFocus()
+                  clampInBounds(allowPeek = false)
+                  try { wm.updateViewLayout(root, params) } catch (_: Exception) {}
+              }
+
+              private fun submitText() {
+                  val txt = inputField.text.toString().trim()
+                  if (txt.isBlank()) return
+                  inputField.setText("")
+                  executeOpenGoal(txt)
+              }
+
+              fun executeOpenGoal(goal: String) {
+                  showBubble("Bajarayapman...", 4_000L)
+                  scope.launch {
+                      val reply = YunaBrain.executeGoal(this@YunaOverlayService, goal)
+                      showBubble(reply, 7_500L)
+                      speak(reply)
+                  }
+              }
+
+              private fun triggerAutonomousThink(trigger: String, details: String) {
+                  scope.launch {
+                      val decision = YunaBrain.autonomousThink(this@YunaOverlayService, trigger, details) ?: return@launch
+                      applyBrainBody(decision.motion, decision.emote)
+                      if (decision.say.isNotBlank()) {
+                          showBubble(decision.say, 5_000L)
+                          if (trigger in setOf("tap", "head_pat", "battery", "manual_nudge")) speak(decision.say)
+                      }
+                      if (decision.autonomousGoal.isNotBlank()) {
+                          executeOpenGoal(decision.autonomousGoal)
+                      }
+                  }
+              }
+
+              fun onForegroundAppChanged(pkg: String, label: String) {
+                  if (pkg == this.packageName) return
+                  val prev = fgLabel
+                  fgLabel = label
+                  if (prev != label) triggerAutonomousThink("app_switch", "$label ilovasiga o'tdi")
+              }
+
+              fun onNotificationArrived(summary: String) {
+                  triggerAutonomousThink("notification", summary)
+              }
+
+              private fun showBubble(text: String, durationMs: Long) {
+                  if (!::bubble.isInitialized) return
+                  quickOpen = false
+                  quickRing.visibility = View.GONE
+                  bubble.text = text.trim().take(360)
+                  bubble.visibility = View.VISIBLE
+                  bubbleHideAt = SystemClock.elapsedRealtime() + durationMs
+                  bubble.bringToFront()
+                  if (expanded) commandBar.bringToFront()
+              }
+
+              private fun initTts() {
+                  tts = TextToSpeech(this) { status ->
+                      if (status == TextToSpeech.SUCCESS) {
+                          ttsReady = true
+                          val uzVoice = try {
+                              tts?.voices?.firstOrNull { it.locale.language.equals("uz", true) }
+                          } catch (_: Exception) { null }
+                          if (uzVoice != null) {
+                              try { tts?.voice = uzVoice } catch (_: Exception) {}
+                          } else {
+                              try { tts?.language = Locale("uz", "UZ") } catch (_: Exception) {}
+                          }
+                          tts?.setPitch(1.12f)
+                          tts?.setSpeechRate(1.04f)
+                          tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                              override fun onStart(id: String?) = evalJs("window.YunaStage && window.YunaStage.setTalking(true)")
+                              override fun onDone(id: String?) = evalJs("window.YunaStage && window.YunaStage.setTalking(false)")
+                              @Deprecated("Deprecated")
+                              override fun onError(id: String?) = evalJs("window.YunaStage && window.YunaStage.setTalking(false)")
+                          })
+                      }
+                  }
+              }
+
+              private fun speak(text: String) {
+                  if (!ttsReady || !YunaPrefs.voiceReply(this) || text.isBlank()) return
+                  try {
+                      tts?.speak(text.take(400), TextToSpeech.QUEUE_FLUSH, null, "yuna_${SystemClock.elapsedRealtime()}")
+                  } catch (_: Exception) {}
+              }
+
+              private fun startVoice() {
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      showBubble("Ilovadan Mikrofon ruxsatini yoqing!", 3_500L)
+                      return
+                  }
+                  try {
+                      startFg(true)
+                      speechRecognizer?.destroy()
+                      speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                      speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+                          override fun onReadyForSpeech(p: android.os.Bundle?) = showBubble("Eshitayapman...", 10_000L)
+                          override fun onBeginningOfSpeech() = Unit
+                          override fun onRmsChanged(v: Float) = Unit
+                          override fun onBufferReceived(b: ByteArray?) = Unit
+                          override fun onEndOfSpeech() = Unit
+                          override fun onError(e: Int) { startFg(false); showBubble("Ovoz eshitilmadi ($e)", 2_500L) }
+                          override fun onResults(r: android.os.Bundle?) {
+                              startFg(false)
+                              val words = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                              if (words.isNotBlank()) {
+                                  inputField.setText(words)
+                                  submitText()
+                              }
+                          }
+                          override fun onPartialResults(p: android.os.Bundle?) = Unit
+                          override fun onEvent(t: Int, p: android.os.Bundle?) = Unit
+                      })
+                      val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                          putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                          putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ")
+                          putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                      }
+                      speechRecognizer?.startListening(intent)
+                  } catch (_: Exception) {
+                      startFg(false)
+                      showBubble("Mikrofon xatosi", 2_500L)
+                  }
+              }
+
+              private fun evalJs(code: String) {
+                  if (::stageView.isInitialized) stageView.post { stageView.evaluateJavascript(code, null) }
+              }
+
+              private fun readScreen() {
+                  val dm = android.util.DisplayMetrics()
+                  @Suppress("DEPRECATION")
+                  wm.defaultDisplay.getRealMetrics(dm)
+                  screenW = dm.widthPixels
+                  screenH = dm.heightPixels
+                  safeTop = dp(24)
+                  safeBottom = screenH - dp(18)
+              }
+
+              private fun floorY(): Float = (safeBottom - rootH).coerceAtLeast(safeTop).toFloat()
+
+              private fun clampInBounds(allowPeek: Boolean) {
+                  val minX = if (allowPeek) -stageW * 0.36f else 0f
+                  val maxX = if (allowPeek) (screenW - rootW + stageW * 0.36f) else max(0, screenW - rootW).toFloat()
+                  x = x.coerceIn(minX, maxX)
+                  y = y.coerceIn(safeTop.toFloat(), floorY())
+              }
+
+              private fun syncWindow() {
+                  if (!::params.isInitialized || !::root.isInitialized) return
+                  clampInBounds(allowPeek = state == "edge_peek")
+                  val nx = x.toInt()
+                  val ny = y.toInt()
+                  if (params.x != nx || params.y != ny) {
+                      params.x = nx
+                      params.y = ny
+                      try { wm.updateViewLayout(root, params) } catch (_: Exception) {}
+                  }
+              }
+
+              private fun batteryLevel(i: Intent?): Int {
+                  if (i == null) return -1
+                  val l = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                  val s = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                  return if (l >= 0 && s > 0) l * 100 / s else -1
+              }
+
+              private fun chipBtn(label: String, onClick: () -> Unit): Button = Button(this).apply {
+                  text = label
+                  textSize = 11f
+                  isAllCaps = false
+                  setTextColor(Color.WHITE)
+                  background = GradientDrawable().apply {
+                      setColor(Color.parseColor("#35447A"))
+                      cornerRadius = dp(9).toFloat()
+                  }
+                  minHeight = 0
+                  minimumHeight = 0
+                  minWidth = 0
+                  minimumWidth = 0
+                  setPadding(dp(7), dp(4), dp(7), dp(4))
+                  setOnClickListener { onClick() }
+              }
+
+              private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+              private inner class Bridge {
+                  @JavascriptInterface
+                  fun initialModel(): String = YunaPrefs.modelId(this@YunaOverlayService)
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onDestroy() {
+                  handler.removeCallbacksAndMessages(null)
+                  if (receiversRegistered) try {
+                      unregisterReceiver(settingsReceiver)
+                      unregisterReceiver(batteryReceiver)
+                  } catch (_: Exception) {}
+                  try { speechRecognizer?.destroy() } catch (_: Exception) {}
+                  try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
+                  if (::brainWebView.isInitialized) try { brainWebView.destroy() } catch (_: Exception) {}
+                  if (::root.isInitialized) {
+                      try { wm.removeView(root) } catch (_: Exception) {}
+                      try { stageView.destroy() } catch (_: Exception) {}
+                  }
+                  scope.cancel()
+                  if (instance === this) instance = null
+                  super.onDestroy()
+              }
+          }
+          EOF
+
+          cat > app/src/main/assets/stage.html <<'EOF'
+          <!doctype html>
+          <html lang="uz">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+            <style>
+              html, body { width:100%; height:100%; margin:0; padding:0; overflow:hidden; background:transparent; }
+              #stage { width:100%; height:100%; display:block; background:transparent; filter: drop-shadow(0 6px 10px rgba(8, 12, 26, 0.45)); }
+            </style>
+            <script src="live2dcubismcore.min.js"></script>
+            <script src="pixi.min.js"></script>
+            <script src="cubism4.min.js"></script>
+          </head>
+          <body>
+          <canvas id="stage"></canvas>
+          <script>
+          (() => {
+            const canvas = document.getElementById('stage');
+            const app = new PIXI.Application({
+              view: canvas,
+              width: 320,
+              height: 472,
+              antialias: true,
+              autoDensity: true,
+              resolution: Math.min(window.devicePixelRatio || 1, 3),
+              transparent: true,
+              backgroundAlpha: 0
+            });
+
+            const container = new PIXI.Container();
+            const particleLayer = new PIXI.Container();
+            app.stage.addChild(container);
+            app.stage.addChild(particleLayer);
+
+            let model = null;
+            let currentModelId = (window.YunaBridge && window.YunaBridge.initialModel()) || 'hiyori';
+            let motionState = 'idle';
+            let talking = false;
+            let lookX = 0, lookY = 0, smoothLookX = 0, smoothLookY = 0;
+            let emote = '', emoteUntil = 0;
+            let particles = [];
+
+            function fitModel() {
+              if (!model) return;
+              const w = canvas.clientWidth || window.innerWidth || 80;
+              const h = canvas.clientHeight || window.innerHeight || 118;
+              app.renderer.resize(w, h);
+              const bounds = model.getLocalBounds();
+              const rawW = Math.max(1, bounds.width);
+              const rawH = Math.max(1, bounds.height);
+              const scale = Math.min((w * 0.94) / rawW, (h * 0.96) / rawH);
+              model.scale.set(scale);
+              model.anchor.set(0.5, 1.0);
+              model.x = w * 0.5;
+              model.y = h - 1;
+            }
+            window.addEventListener('resize', fitModel);
+
+            async function loadModel(id) {
+              currentModelId = id === 'haru' ? 'haru' : 'hiyori';
+              const path = `live2d/${currentModelId}/model3.json`;
+              try {
+                const next = await PIXI.live2d.Live2DModel.from(path, { autoInteract: false });
+                if (model) {
+                  container.removeChild(model);
+                  model.destroy();
+                }
+                model = next;
+                container.addChild(model);
+                fitModel();
+                playMotionGroup('idle');
+              } catch (e) {
+                console.error('Model load error:', e);
+              }
+            }
+
+            function playMotionGroup(state) {
+              if (!model || !model.internalModel || !model.internalModel.motionManager) return;
+              const defs = model.internalModel.motionManager.definitions || {};
+              const groups = Object.keys(defs);
+              if (!groups.length) return;
+              const map = {
+                idle: ['idle'],
+                walk: ['tap', 'flick', 'idle'],
+                sit: ['idle'],
+                perch: ['idle'],
+                dance: ['tap', 'flick', 'idle'],
+                dizzy: ['flick', 'tap', 'idle']
+              }[state] || ['idle'];
+              let chosen = groups.find(g => map.some(k => g.toLowerCase().includes(k))) || groups[0];
+              try { model.motion(chosen); } catch (_) {}
+            }
+
+            function spawnParticle(symbol, color) {
+              const txt = new PIXI.Text(symbol, {
+                fontFamily: 'sans-serif',
+                fontSize: 16,
+                fontWeight: 'bold',
+                fill: color,
+                stroke: '#101526',
+                strokeThickness: 3
+              });
+              const w = app.renderer.width;
+              const h = app.renderer.height;
+              txt.x = w * (0.35 + Math.random() * 0.3);
+              txt.y = h * 0.28;
+              particleLayer.addChild(txt);
+              particles.push({ obj: txt, vy: -0.6 - Math.random() * 0.5, life: 1.0 });
+            }
+
+            let nextParticleAt = 0;
+            app.ticker.add(() => {
+              const now = performance.now();
+              const t = now / 1000;
+
+              if (now > nextParticleAt) {
+                if (emote === 'blush' && now < emoteUntil) {
+                  spawnParticle('♥', '#FF6B9D');
+                  nextParticleAt = now + 450;
+                } else if (motionState === 'sleep') {
+                  spawnParticle('Zzz', '#9BB8FF');
+                  nextParticleAt = now + 1100;
+                } else if (motionState === 'dance' || (emote === 'music' && now < emoteUntil)) {
+                  spawnParticle('♪', '#7EE8FA');
+                  nextParticleAt = now + 700;
+                }
+              }
+
+              for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.obj.y += p.vy;
+                p.obj.x += Math.sin(t * 4 + i) * 0.35;
+                p.life -= 0.016;
+                p.obj.alpha = Math.max(0, p.life);
+                if (p.life <= 0) {
+                  particleLayer.removeChild(p.obj);
+                  p.obj.destroy();
+                  particles.splice(i, 1);
+                }
+              }
+
+              if (!model || !model.internalModel || !model.internalModel.coreModel) return;
+              const core = model.internalModel.coreModel;
+
+              smoothLookX += (lookX - smoothLookX) * 0.14;
+              smoothLookY += (lookY - smoothLookY) * 0.14;
+
+              let angleX = smoothLookX * 22 + Math.sin(t * 1.1) * 4;
+              let angleY = -smoothLookY * 18 + Math.cos(t * 0.9) * 3;
+              let angleZ = Math.sin(t * 0.8) * 3;
+              let bodyX = smoothLookX * 6;
+              let eyeOpen = 1.0;
+              let smile = 0.0;
+              let cheek = 0.0;
+              let browY = 0.0;
+
+              if (motionState === 'walk') {
+                angleZ = Math.sin(t * 9) * 5;
+                angleY = Math.abs(Math.sin(t * 9)) * 4;
+              } else if (motionState === 'edge_peek') {
+                angleZ = 16;
+                angleX = 12;
+              } else if (motionState === 'dance') {
+                angleZ = Math.sin(t * 6.5) * 9;
+                angleY = Math.sin(t * 13) * 5;
+                smile = 0.75;
+              } else if (motionState === 'sleep') {
+                eyeOpen = 0.0;
+                angleY = -12;
+                angleZ = 10;
+              } else if (motionState === 'dizzy') {
+                angleZ = Math.sin(t * 10) * 14;
+                browY = -0.6;
+              }
+
+              if (now < emoteUntil) {
+                if (emote === 'blush') {
+                  cheek = 1.0;
+                  smile = 1.0;
+                  eyeOpen = 0.15;
+                } else if (emote === 'happy') {
+                  smile = 0.9;
+                  cheek = 0.4;
+                } else if (emote === 'surprised') {
+                  eyeOpen = 1.25;
+                  browY = 0.8;
+                } else if (emote === 'angry') {
+                  browY = -0.9;
+                  cheek = 0.5;
+                }
+              }
+
+              const mouthOpen = talking ? (0.18 + Math.abs(Math.sin(now / 78)) * 0.78) : 0.0;
+
+              const setP = (id, val) => {
+                try { core.setParameterValueById(id, val); } catch (_) {}
+              };
+              setP('ParamAngleX', angleX);
+              setP('ParamAngleY', angleY);
+              setP('ParamAngleZ', angleZ);
+              setP('ParamBodyAngleX', bodyX);
+              setP('ParamEyeBallX', smoothLookX);
+              setP('ParamEyeBallY', -smoothLookY);
+              setP('ParamEyeLOpen', eyeOpen);
+              setP('ParamEyeROpen', eyeOpen);
+              setP('ParamEyeLSmile', smile);
+              setP('ParamEyeRSmile', smile);
+              setP('ParamCheek', cheek);
+              setP('ParamBrowLY', browY);
+              setP('ParamBrowRY', browY);
+              setP('ParamMouthOpenY', mouthOpen);
+              setP('ParamBreath', (Math.sin(t * 2.4) + 1) * 0.5);
+            });
+
+            window.YunaStage = {
+              setMotion(s) {
+                motionState = String(s || 'idle');
+                playMotionGroup(motionState);
+              },
+              setTalking(v) {
+                talking = !!v;
+              },
+              setLookTarget(nx, ny) {
+                lookX = Number(nx) || 0;
+                lookY = Number(ny) || 0;
+              },
+              triggerEmote(name) {
+                emote = String(name || '');
+                emoteUntil = performance.now() + 2600;
+              },
+              setModel(id) {
+                loadModel(id);
+              }
+            };
+
+            loadModel(currentModelId);
+          })();
+          </script>
+          </body>
+          </html>
+          EOF
+
+      - name: Build APK with Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yuna-Live2D-OS-v3.5-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
