@@ -1,4 +1,4 @@
-name: Build Yuna Live2D OS v3.5
+name: Build Yuna Live2D OS v3.5.1
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Yuna Live2D OS v3.5 APK
+    name: Build Yuna Live2D OS v3.5.1 APK
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
@@ -47,7 +47,7 @@ jobs:
 
           def fetch(url, dest):
               os.makedirs(os.path.dirname(dest), exist_ok=True)
-              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YunaBuilder/3.5"})
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YunaBuilder/3.5.1"})
               with urllib.request.urlopen(req, timeout=30) as r:
                   data = r.read()
               with open(dest, "wb") as f:
@@ -151,8 +151,8 @@ jobs:
                   applicationId = "com.yuna.live2dos"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 4
-                  versionName = "3.5.0"
+                  versionCode = 5
+                  versionName = "3.5.1"
               }
 
               buildTypes {
@@ -526,7 +526,7 @@ jobs:
                   setContentView(scroll)
 
                   root.addView(TextView(this).apply {
-                      text = "Yuna Live2D OS v3.5"
+                      text = "Yuna Live2D OS v3.5.1"
                       textSize = 25f
                       typeface = Typeface.DEFAULT_BOLD
                       setTextColor(Color.WHITE)
@@ -1356,7 +1356,6 @@ jobs:
                   }
               }
 
-              /** 3-Tier Hybrid Execution: 1) Cloud AI -> 2) Local On-Device LLM -> 3) Built-in Zero-Dependency Offline Brain */
               suspend fun executeGoal(context: Context, goalText: String): String {
                   val prompt = goalText.trim().take(3_000)
                   if (prompt.isBlank()) return "Nima qilishimni aytmadinku?"
@@ -1400,7 +1399,6 @@ jobs:
                   return "Internet uzilgan va oflayn miyya o'chirilgan."
               }
 
-              /** Independent Autonomous Will (works both online & offline). */
               suspend fun autonomousThink(context: Context, trigger: String, eventDetails: String = ""): AutonomousDecision? {
                   if (!YunaPrefs.autonomousWill(context)) return null
                   val now = SystemClock.elapsedRealtime()
@@ -1521,13 +1519,11 @@ jobs:
                   return options[Random.nextInt(options.size)]
               }
 
-              /** Built-in Zero-Dependency Offline Brain: executes apps, screen clicks, text input, hardware, math & memory without internet. */
               private suspend fun runBuiltInOfflineBrain(context: Context, prompt: String): String {
                   val low = prompt.lowercase(Locale.ROOT).trim()
                   val acc = YunaAccessibilityService.instance
                   val overlay = YunaOverlayService.instance
 
-                  // 1. Offline Math & JS Calculation
                   val cleanMath = low.removePrefix("hisobla").removePrefix("calc").trim()
                   if (low.startsWith("hisobla") || low.startsWith("calc") ||
                       (cleanMath.matches(Regex("^[0-9+\\-*/().%\\s^]+$")) && cleanMath.any { it in "+-*/%" })
@@ -1539,13 +1535,11 @@ jobs:
                       }
                   }
 
-                  // 2. Flashlight control
                   if (low.contains("fonar") || low.contains("chiroq") || low.contains("flashlight")) {
                       val off = low.contains("o'chir") || low.contains("ochir") || low.contains("off") || low.contains("to'xtat")
                       return handleHardware(context, if (off) "torch_off" else "torch_on", "")
                   }
 
-                  // 3. Volume & Media control
                   if (low.contains("ovoz") || low.contains("volume")) {
                       return when {
                           low.contains("o'chir") || low.contains("ochir") || low.contains("mute") -> handleHardware(context, "vol_mute", "")
@@ -1562,7 +1556,6 @@ jobs:
                       }
                   }
 
-                  // 4. Screen perception offline
                   if (low.contains("ekranda nima") || low.contains("ekranni o'qi") || low.contains("ekranni oqi") || low.contains("nimani ko'ryapsan")) {
                       val screen = acc?.perceiveFullScreen(25) ?: return "Accessibility ruxsati yoqilmagan."
                       val items = screen.lines().filter { it.contains("-> \"") }.take(8)
@@ -1570,7 +1563,6 @@ jobs:
                       return if (items.isNotBlank()) "Hozir ekranda: $items" else "Hozir ${acc.foregroundLabel} ilovasi ochiq."
                   }
 
-                  // 5. Screen UI click & typing offline
                   if (low.endsWith(" ni bos") || low.endsWith(" ga bos") || low.startsWith("bos ")) {
                       val target = prompt.replace(Regex("(?i)(^bos\\s+|\\s+(ni|ga)\\s+bos$)"), "").trim()
                       if (target.isNotBlank()) {
@@ -1590,7 +1582,6 @@ jobs:
                       return acc?.interact("scroll_backward") ?: "Accessibility yoqilmagan"
                   }
 
-                  // 6. System keys offline
                   when {
                       low == "orqaga" || low == "back" -> return if (acc?.globalAction("back") == true) "Orqaga qaytildi" else "Accessibility yoqilmagan"
                       low.contains("bosh ekran") || low == "home" -> return if (acc?.globalAction("home") == true) "Bosh ekranga o'tildi" else "Accessibility yoqilmagan"
@@ -1598,7 +1589,6 @@ jobs:
                       low.contains("bildirishnoma") -> return if (acc?.globalAction("notifications") == true) "Bildirishnomalar ochildi" else "Accessibility yoqilmagan"
                   }
 
-                  // 7. Open URL or Installed App offline
                   if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("www.")) {
                       val u = if (low.startsWith("www.")) "https://$prompt" else prompt
                       return launchUniversalIntent(context, JSONObject().put("uri", u))
@@ -1614,7 +1604,6 @@ jobs:
                       }
                   }
 
-                  // 8. Time, Date, Battery & Telemetry offline
                   if (low.contains("soat") || low.contains("vaqt") || low.contains("sana") || low.contains("kun")) {
                       val nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm, d-MMMM, EEEE", Locale("uz")))
                       return "Hozir soat $nowStr (oflayn soat)."
@@ -1623,7 +1612,6 @@ jobs:
                       return handleHardware(context, "telemetry", "")
                   }
 
-                  // 9. Learned Skills & Memory offline
                   if (low.contains("ko'nikma") || low.contains("konikma") || low.contains("xotira") || low.contains("nimani bilasan")) {
                       val skills = getSkillsList(context)
                       val mems = getMemoriesList(context)
@@ -1634,7 +1622,6 @@ jobs:
                       }
                   }
 
-                  // 10. Natural Uzbek offline conversation
                   return when {
                       low.contains("salom") || low.contains("assalom") ->
                           "Salom! Hozir internet yo'q, shuning uchun ichki oflayn miyam bilan ishlayapman. Ilova ochish, fonar, ekran boshqaruvi yoki hisob-kitob buyurishing mumkin!"
@@ -1734,7 +1721,7 @@ jobs:
                       .put(JSONObject().put("role", "system").put("content", sys))
                       .put(JSONObject().put("role", "user").put("content", prompt))
                   val body = JSONObject().put("model", GROQ_FAST).put("messages", msgs).put("temperature", 0.9).put("max_tokens", 180)
-                  val res = post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5"), body)
+                  val res = post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.1"), body)
                   res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
               }
 
@@ -1743,7 +1730,7 @@ jobs:
                       .put(JSONObject().put("role", "system").put("content", sys))
                       .put(JSONObject().put("role", "user").put("content", prompt))
                   val body = JSONObject().put("model", "local-model").put("messages", msgs).put("temperature", 0.85).put("max_tokens", 180)
-                  val res = post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5"), body)
+                  val res = post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.1"), body)
                   res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
               }
 
@@ -1792,7 +1779,7 @@ jobs:
                       val body = JSONObject().put("model", GROQ_SMART).put("messages", msgs)
                           .put("tools", openAiTools()).put("tool_choice", "auto").put("temperature", 0.55).put("max_tokens", 1_200)
                       val res = withContext(Dispatchers.IO) {
-                          post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5"), body)
+                          post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.1"), body)
                       }
                       val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                           ?: throw IllegalStateException("Groq xatosi")
@@ -1812,7 +1799,6 @@ jobs:
                   return "Vazifa bosqichlari yakunlandi!"
               }
 
-              /** Local On-Device LLM Agent Loop (supports both native tool_calls and JSON action blocks for small 1.5B-3B models). */
               private suspend fun runLocalLlmLoop(context: Context, localUrl: String, sys: String, user: String): String {
                   val localSys = "$sys\nAgar vosita ishlatmoqchi bo'lsang, FAQAT JSON qaytar: {\"tool\":\"vosita_nomi\",\"args\":{...}}. Aks holda oddiy o'zbekcha javob yoz."
                   val msgs = JSONArray()
@@ -1823,7 +1809,7 @@ jobs:
                       val body = JSONObject().put("model", "local-model").put("messages", msgs)
                           .put("tools", openAiTools()).put("temperature", 0.5).put("max_tokens", 700)
                       val res = withContext(Dispatchers.IO) {
-                          post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5"), body)
+                          post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.1"), body)
                       }
                       val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                           ?: throw IllegalStateException("Local LLM xatosi")
@@ -2011,7 +1997,7 @@ jobs:
                       requestMethod = method.uppercase()
                       connectTimeout = 12_000
                       readTimeout = 20_000
-                      setRequestProperty("User-Agent", "Mozilla/5.0 YunaAgent/3.5")
+                      setRequestProperty("User-Agent", "Mozilla/5.0 YunaAgent/3.5.1")
                       if (bodyStr.isNotBlank() && requestMethod != "GET") {
                           doOutput = true
                           setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -2145,6 +2131,7 @@ jobs:
           import android.view.ScaleGestureDetector
           import android.view.View
           import android.view.ViewConfiguration
+          import android.view.ViewGroup
           import android.view.WindowManager
           import android.view.inputmethod.EditorInfo
           import android.view.inputmethod.InputMethodManager
@@ -2378,7 +2365,7 @@ jobs:
                   )
                   val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
                       .setSmallIcon(android.R.drawable.ic_dialog_info)
-                      .setContentTitle("Yuna Live2D OS v3.5")
+                      .setContentTitle("Yuna Live2D OS v3.5.1")
                       .setContentText("Yuna gibrid AI ongi bilan faol ishlayapti")
                       .setOngoing(true)
                       .addAction(android.R.drawable.ic_media_pause, "To'xtatish", stopPi)
@@ -2680,7 +2667,7 @@ jobs:
                   val kbTop = YunaAccessibilityService.instance?.getKeyboardTop() ?: -1
                   if (kbTop > 0 && lastKeyboardTop <= 0 && state !in setOf("fall", "jump_perch")) {
                       jumpTargetX = x.coerceIn(0f, max(0, screenW - rootW).toFloat())
-                      jumpTargetY = (kbTop - rootH).toFloat().coerceIn(safeTop.toFloat(), floor.toFloat())
+                      jumpTargetY = (kbTop - rootH).toFloat().coerceIn(safeTop.toFloat(), floor)
                       launchJumpTo(jumpTargetX, jumpTargetY)
                   } else if (kbTop <= 0 && lastKeyboardTop > 0 && state == "perch") {
                       evalJs("window.YunaStage && window.YunaStage.triggerEmote('surprised')")
@@ -3339,6 +3326,6 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Yuna-Live2D-OS-v3.5-APK
+          name: Yuna-Live2D-OS-v3.5.1-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
