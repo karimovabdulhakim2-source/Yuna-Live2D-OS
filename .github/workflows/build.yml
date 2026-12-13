@@ -1,4 +1,4 @@
-name: Build Yuna Live2D OS v3.5.8
+name: Build Yuna Live2D OS v3.6.0
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Yuna Live2D OS v3.5.8 APK
+    name: Build Yuna Live2D OS v3.6.0 APK
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
@@ -40,8 +40,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          rm -rf app/src/main/assets
           python3 - <<'PY'
-          import json, os, shutil, subprocess, time, urllib.request, urllib.parse
+          import json, os, time, urllib.request, urllib.parse
 
           ASSETS = "app/src/main/assets"
           os.makedirs(f"{ASSETS}/live2d/hiyori", exist_ok=True)
@@ -52,7 +53,7 @@ jobs:
               last_err = None
               for _ in range(retries):
                   try:
-                      req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YunaBuilder/3.5.8"})
+                      req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YunaBuilder/3.6.0"})
                       with urllib.request.urlopen(req, timeout=30) as r:
                           data = r.read()
                       with open(dest, "wb") as f:
@@ -66,39 +67,7 @@ jobs:
 
           fetch("https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js", f"{ASSETS}/pixi.min.js")
           fetch("https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js", f"{ASSETS}/cubism4.min.js")
-
-          # Clone official Live2D CubismWebSamples for complete Core + Hiyori + Haru assets
-          try:
-              subprocess.run(
-                  ["git", "clone", "--depth", "1", "https://github.com/Live2D/CubismWebSamples.git", "/tmp/cubism"],
-                  check=True
-              )
-              shutil.copy("/tmp/cubism/Core/live2dcubismcore.min.js", f"{ASSETS}/live2dcubismcore.min.js")
-
-              def copy_local_model(src_dir, dst_dir):
-                  if not os.path.isdir(src_dir):
-                      return False
-                  for item in os.listdir(src_dir):
-                      s = os.path.join(src_dir, item)
-                      d = os.path.join(dst_dir, item)
-                      if os.path.isdir(s):
-                          shutil.copytree(s, d, dirs_exist_ok=True)
-                      else:
-                          shutil.copy2(s, d)
-                  for fn in os.listdir(dst_dir):
-                      if fn.endswith(".model3.json"):
-                          shutil.copy2(os.path.join(dst_dir, fn), os.path.join(dst_dir, "model3.json"))
-                          return True
-                  return False
-
-              hiyori_ok = copy_local_model("/tmp/cubism/Samples/Resources/Hiyori", f"{ASSETS}/live2d/hiyori")
-              haru_ok = copy_local_model("/tmp/cubism/Samples/Resources/Haru", f"{ASSETS}/live2d/haru")
-              print(f"Local clone models -> Hiyori: {hiyori_ok}, Haru: {haru_ok}")
-          except Exception as e:
-              print(f"Git clone fallback triggered: {e}")
-              fetch("https://cdn.jsdelivr.net/npm/live2dcubismcore@1.0.2/live2dcubismcore.min.js", f"{ASSETS}/live2dcubismcore.min.js")
-              hiyori_ok = False
-              haru_ok = False
+          fetch("https://cdn.jsdelivr.net/npm/live2dcubismcore@1.0.2/live2dcubismcore.min.js", f"{ASSETS}/live2dcubismcore.min.js")
 
           def download_model(candidates, target_dir):
               raw = None
@@ -136,28 +105,30 @@ jobs:
                   except Exception as e:
                       print(f"WARN optional asset {rel}: {e}")
 
-          if not hiyori_ok:
-              download_model(
-                  [
-                      ("https://cdn.jsdelivr.net/gh/Live2D/CubismWebSamples@develop/Samples/Resources/Hiyori", "Hiyori.model3.json"),
-                      ("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@0.4.0/test/assets/haru", "haru_greeter_t03.model3.json"),
-                  ],
-                  f"{ASSETS}/live2d/hiyori"
-              )
-          if not haru_ok:
-              download_model(
-                  [
-                      ("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@0.4.0/test/assets/haru", "haru_greeter_t03.model3.json"),
-                      ("https://cdn.jsdelivr.net/gh/Live2D/CubismWebSamples@develop/Samples/Resources/Haru", "Haru.model3.json"),
-                  ],
-                  f"{ASSETS}/live2d/haru"
-              )
+          download_model(
+              [
+                  ("https://cdn.jsdelivr.net/gh/Live2D/CubismWebSamples@develop/Samples/Resources/Hiyori", "Hiyori.model3.json"),
+                  ("https://cdn.jsdelivr.net/gh/Live2D/CubismWebSamples/Samples/Resources/Hiyori", "Hiyori.model3.json"),
+                  ("https://fastly.jsdelivr.net/gh/Live2D/CubismWebSamples@develop/Samples/Resources/Hiyori", "Hiyori.model3.json"),
+                  ("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@0.4.0/test/assets/haru", "haru_greeter_t03.model3.json"),
+              ],
+              f"{ASSETS}/live2d/hiyori"
+          )
+          download_model(
+              [
+                  ("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@0.4.0/test/assets/haru", "haru_greeter_t03.model3.json"),
+                  ("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display/test/assets/haru", "haru_greeter_t03.model3.json"),
+                  ("https://cdn.jsdelivr.net/gh/Live2D/CubismWebSamples@develop/Samples/Resources/Haru", "Haru.model3.json"),
+              ],
+              f"{ASSETS}/live2d/haru"
+          )
           PY
 
       - name: Generate Complete Android Project Sources
         shell: bash
         run: |
           set -euo pipefail
+          rm -rf app/src/main/java app/src/main/res
           mkdir -p app/src/main/java/com/yuna/live2dos
           mkdir -p app/src/main/res/values
           mkdir -p app/src/main/res/xml
@@ -209,8 +180,8 @@ jobs:
                   applicationId = "com.yuna.live2dos"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 12
-                  versionName = "3.5.8"
+                  versionCode = 14
+                  versionName = "3.6.0"
               }
 
               buildTypes {
@@ -233,7 +204,6 @@ jobs:
               implementation("androidx.core:core-ktx:1.13.1")
               implementation("androidx.appcompat:appcompat:1.7.0")
               implementation("com.google.android.material:material:1.12.0")
-              implementation("androidx.webkit:webkit:1.11.0")
               implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
               implementation("org.json:json:20240303")
           }
@@ -594,7 +564,7 @@ jobs:
                   setContentView(scroll)
 
                   root.addView(TextView(this).apply {
-                      text = "Yuna Live2D OS v3.5.8"
+                      text = "Yuna Live2D OS v3.6.0"
                       textSize = 25f
                       typeface = Typeface.DEFAULT_BOLD
                       setTextColor(Color.WHITE)
@@ -733,10 +703,10 @@ jobs:
                   val skills = YunaBrain.getSkillsList(this)
                   val mems = YunaBrain.getMemoriesList(this)
                   val net = if (YunaBrain.isOnline(this)) "Online 🟢" else "Oflayn 🟡"
-                  val keys = buildList {
-                      if (!YunaSecureStore.get(this@MainActivity, "gemini").isNullOrBlank()) add("Gemini ✅")
-                      if (!YunaSecureStore.get(this@MainActivity, "groq").isNullOrBlank()) add("Groq ✅")
-                  }.joinToString(", ").ifBlank { "Kalit kiritilmagan" }
+                  val keyList = mutableListOf<String>()
+                  if (!YunaSecureStore.get(this, "gemini").isNullOrBlank()) keyList.add("Gemini ✅")
+                  if (!YunaSecureStore.get(this, "groq").isNullOrBlank()) keyList.add("Groq ✅")
+                  val keys = keyList.joinToString(", ").ifBlank { "Kalit kiritilmagan" }
                   skillsPreview.text = "Tarmoq: $net • API: $keys\nKo'nikmalar: ${skills.size} ta • Xotira: ${mems.size} ta" +
                       if (skills.isNotEmpty()) "\nOxirgi ko'nikma: ${skills.last()}" else ""
               }
@@ -1036,12 +1006,12 @@ jobs:
                                   val cls = node.className?.toString()?.substringAfterLast('.').orEmpty()
                                   val useful = txt.isNotBlank() || desc.isNotBlank() || node.isClickable || node.isEditable || node.isScrollable
                                   if (useful && !b.isEmpty) {
-                                      val flags = buildList {
-                                          if (node.isClickable) add("click")
-                                          if (node.isEditable) add("edit")
-                                          if (node.isScrollable) add("scroll")
-                                          if (node.isCheckable) add(if (node.isChecked) "checked" else "unchecked")
-                                      }.joinToString(",")
+                                      val flagList = mutableListOf<String>()
+                                      if (node.isClickable) flagList.add("click")
+                                      if (node.isEditable) flagList.add("edit")
+                                      if (node.isScrollable) flagList.add("scroll")
+                                      if (node.isCheckable) flagList.add(if (node.isChecked) "checked" else "unchecked")
+                                      val flags = flagList.joinToString(",")
                                       val label = (if (txt.isNotBlank()) txt else desc).replace(Regex("\\s+"), " ").take(100)
                                       out.append("#").append(idx++)
                                           .append(" [").append(cls).append(if (flags.isNotEmpty()) ":$flags" else "").append("] ")
@@ -1478,7 +1448,7 @@ jobs:
                               val res = runGeminiLoop(context, gKey, sys, prompt, GEMINI_SMART)
                               rememberChat(context, prompt, res)
                               return res
-                          } catch (e1: Exception) {
+                          } catch (_: Exception) {
                               try {
                                   val res2 = runGeminiLoop(context, gKey, sys, prompt, GEMINI_FALLBACK)
                                   rememberChat(context, prompt, res2)
@@ -1682,7 +1652,6 @@ jobs:
                   val acc = YunaAccessibilityService.instance
                   val overlay = YunaOverlayService.instance
 
-                  // 1. Eslab qolish va xotira savollari
                   if (low.startsWith("eslab qol") || low.startsWith("yodlab qol") || low.startsWith("saqlab qo'y")) {
                       val fact = prompt.replace(Regex("(?i)^(eslab qol|yodlab qol|saqlab qo'y):?\\s*"), "").trim()
                       if (fact.isNotBlank()) {
@@ -1701,7 +1670,6 @@ jobs:
                       }
                   }
 
-                  // 2. Matematik hisob-kitob (ildiz, daraja, oddiy arifmetika)
                   val cleanMath = low
                       .removePrefix("hisobla")
                       .removePrefix("nechchi")
@@ -1721,7 +1689,6 @@ jobs:
                       }
                   }
 
-                  // 3. Mini-o'yinlar va ko'ngilochar funksiyalar
                   if (low.contains("tosh") || low.contains("qaychi") || low.contains("qog'oz") || low.contains("qogoz")) {
                       val moves = listOf("Tosh", "Qaychi", "Qog'oz")
                       val yunaMove = moves.random()
@@ -1764,7 +1731,6 @@ jobs:
                       ))
                   }
 
-                  // 4. Apparat va tizim boshqaruvi
                   if (low.contains("fonar") || low.contains("chiroq") || low.contains("flashlight")) {
                       val off = low.contains("o'chir") || low.contains("ochir") || low.contains("off") || low.contains("to'xtat")
                       return handleHardware(context, if (off) "torch_off" else "torch_on", "")
@@ -1799,7 +1765,6 @@ jobs:
                       } catch (_: Exception) {}
                   }
 
-                  // 5. Ekran boshqaruvi (Accessibility)
                   if (low.contains("ekranda nima") || low.contains("ekranni o'qi") || low.contains("ekranni oqi") || low.contains("nimani ko'ryapsan")) {
                       val screen = acc?.perceiveFullScreen(25) ?: return "Ekranni ko'rishim uchun 2-ruxsat (Accessibility) ni yoqing."
                       val items = screen.lines().filter { it.contains("-> \"") }.take(8)
@@ -1832,7 +1797,6 @@ jobs:
                       low.contains("bildirishnoma") -> return if (acc?.globalAction("notifications") == true) "Bildirishnomalar panelini ochdim!" else "2-ruxsat (Accessibility) yoqilmagan."
                   }
 
-                  // 6. Ilova va havola ochish
                   if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("www.")) {
                       val u = if (low.startsWith("www.")) "https://$prompt" else prompt
                       return launchUniversalIntent(context, JSONObject().put("uri", u))
@@ -1848,7 +1812,6 @@ jobs:
                       }
                   }
 
-                  // 7. Vaqt, sana, batareya
                   if (low.contains("soat") || low.contains("vaqt") || low.contains("sana") || low.contains("bugun")) {
                       val nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm, d-MMMM, EEEE", Locale("uz")))
                       return "Hozir soat $nowStr."
@@ -1857,7 +1820,6 @@ jobs:
                       return handleHardware(context, "telemetry", "")
                   }
 
-                  // 8. Jonli, takrorlanmaydigan suhbat javoblari
                   val name = YunaPrefs.personaName(context)
                   val hour = LocalDateTime.now().hour
                   val greetingTime = when (hour) {
@@ -2012,7 +1974,7 @@ jobs:
                       .put(JSONObject().put("role", "system").put("content", sys))
                       .put(JSONObject().put("role", "user").put("content", prompt))
                   val body = JSONObject().put("model", GROQ_FAST).put("messages", msgs).put("temperature", 0.92).put("max_tokens", 180)
-                  val res = post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.8"), body)
+                  val res = post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.6.0"), body)
                   res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
               }
 
@@ -2021,7 +1983,7 @@ jobs:
                       .put(JSONObject().put("role", "system").put("content", sys))
                       .put(JSONObject().put("role", "user").put("content", prompt))
                   val body = JSONObject().put("model", "local-model").put("messages", msgs).put("temperature", 0.85).put("max_tokens", 180)
-                  val res = post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.8"), body)
+                  val res = post(localUrl, mapOf("User-Agent" to "YunaLocal/3.6.0"), body)
                   res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
               }
 
@@ -2070,7 +2032,7 @@ jobs:
                       val body = JSONObject().put("model", GROQ_SMART).put("messages", msgs)
                           .put("tools", openAiTools()).put("tool_choice", "auto").put("temperature", 0.65).put("max_tokens", 1_200)
                       val res = withContext(Dispatchers.IO) {
-                          post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.5.8"), body)
+                          post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.6.0"), body)
                       }
                       val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                           ?: throw IllegalStateException("Groq xatosi")
@@ -2100,7 +2062,7 @@ jobs:
                       val body = JSONObject().put("model", "local-model").put("messages", msgs)
                           .put("tools", openAiTools()).put("temperature", 0.55).put("max_tokens", 700)
                       val res = withContext(Dispatchers.IO) {
-                          post(localUrl, mapOf("User-Agent" to "YunaLocal/3.5.8"), body)
+                          post(localUrl, mapOf("User-Agent" to "YunaLocal/3.6.0"), body)
                       }
                       val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                           ?: throw IllegalStateException("Local LLM xatosi")
@@ -2288,7 +2250,7 @@ jobs:
                       requestMethod = method.uppercase()
                       connectTimeout = 12_000
                       readTimeout = 20_000
-                      setRequestProperty("User-Agent", "Mozilla/5.0 YunaAgent/3.5.8")
+                      setRequestProperty("User-Agent", "Mozilla/5.0 YunaAgent/3.6.0")
                       if (bodyStr.isNotBlank() && requestMethod != "GET") {
                           doOutput = true
                           setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -2431,11 +2393,8 @@ jobs:
           import android.view.inputmethod.InputMethodManager
           import android.webkit.JavascriptInterface
           import android.webkit.WebChromeClient
-          import android.webkit.WebResourceRequest
-          import android.webkit.WebResourceResponse
           import android.webkit.WebSettings
           import android.webkit.WebView
-          import android.webkit.WebViewClient
           import android.widget.Button
           import android.widget.EditText
           import android.widget.FrameLayout
@@ -2443,7 +2402,6 @@ jobs:
           import android.widget.TextView
           import androidx.core.app.NotificationCompat
           import androidx.core.content.ContextCompat
-          import androidx.webkit.WebViewAssetLoader
           import kotlinx.coroutines.CompletableDeferred
           import kotlinx.coroutines.CoroutineScope
           import kotlinx.coroutines.Dispatchers
@@ -2673,7 +2631,7 @@ jobs:
                   )
                   val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
                       .setSmallIcon(android.R.drawable.ic_dialog_info)
-                      .setContentTitle("Yuna Live2D OS v3.5.8")
+                      .setContentTitle("Yuna Live2D OS v3.6.0")
                       .setContentText("Yuna gibrid AI ongi bilan faol ishlayapti")
                       .setOngoing(true)
                       .addAction(android.R.drawable.ic_media_pause, "To'xtatish", stopPi)
@@ -2714,31 +2672,22 @@ jobs:
                   activeAlpha = YunaPrefs.activeOpacity(this)
                   idleAlpha = YunaPrefs.idleOpacity(this)
 
-                  stageW = dp((124f * sizeScale).toInt())
-                  stageH = dp((176f * sizeScale).toInt())
-                  rootW = max(dp(230), stageW + dp(46))
-                  rootH = stageH + dp(84)
+                  stageW = dp((112f * sizeScale).toInt())
+                  stageH = dp((162f * sizeScale).toInt())
+                  rootW = max(dp(220), stageW + dp(46))
+                  rootH = stageH + dp(82)
 
                   root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
-
-                  val assetLoader = WebViewAssetLoader.Builder()
-                      .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
-                      .build()
 
                   stageView = WebView(this).apply {
                       setBackgroundColor(Color.TRANSPARENT)
                       settings.javaScriptEnabled = true
                       settings.domStorageEnabled = true
                       settings.allowFileAccess = true
-                      settings.allowContentAccess = true
-                      settings.cacheMode = WebSettings.LOAD_DEFAULT
+                      settings.allowFileAccessFromFileURLs = true
+                      settings.allowUniversalAccessFromFileURLs = true
                       settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                       webChromeClient = WebChromeClient()
-                      webViewClient = object : WebViewClient() {
-                          override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                              return assetLoader.shouldInterceptRequest(request.url)
-                          }
-                      }
                       addJavascriptInterface(Bridge(), "YunaBridge")
                       isVerticalScrollBarEnabled = false
                       isHorizontalScrollBarEnabled = false
@@ -2854,7 +2803,7 @@ jobs:
 
                   wm.addView(root, params)
                   setupGestures()
-                  stageView.loadUrl("https://appassets.androidplatform.net/assets/stage.html")
+                  stageView.loadUrl("file:///android_asset/stage.html")
                   lastFrameAt = 0L
                   nextBrainTickAt = SystemClock.elapsedRealtime() + 4_000L
                   handler.post(loop)
@@ -3116,10 +3065,10 @@ jobs:
                   idleAlpha = YunaPrefs.idleOpacity(this)
                   if (!::root.isInitialized || !root.isAttachedToWindow) return
 
-                  stageW = dp((124f * sizeScale).toInt())
-                  stageH = dp((176f * sizeScale).toInt())
-                  rootW = max(if (expanded) dp(285) else dp(230), stageW + dp(46))
-                  rootH = stageH + dp(if (expanded) 132 else 84)
+                  stageW = dp((112f * sizeScale).toInt())
+                  stageH = dp((162f * sizeScale).toInt())
+                  rootW = max(if (expanded) dp(285) else dp(220), stageW + dp(46))
+                  rootH = stageH + dp(if (expanded) 132 else 82)
 
                   val slp = stageView.layoutParams as FrameLayout.LayoutParams
                   slp.width = stageW
@@ -3172,8 +3121,8 @@ jobs:
               private fun hideCommandBar() {
                   expanded = false
                   commandBar.visibility = View.GONE
-                  rootW = max(dp(230), stageW + dp(46))
-                  rootH = stageH + dp(84)
+                  rootW = max(dp(220), stageW + dp(46))
+                  rootH = stageH + dp(82)
                   params.width = rootW
                   params.height = rootH
                   params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -3253,7 +3202,6 @@ jobs:
                               )
                           } catch (_: Exception) {}
 
-                          // O'zbek -> Turk (lotin talaffuzi o'zbekchaga eng yaqin) -> Rus -> Tizim tili kaskadi
                           val preferredLocales = listOf(
                               Locale("uz", "UZ"),
                               Locale("tr", "TR"),
@@ -3456,15 +3404,9 @@ jobs:
               html, body { width:100%; height:100%; margin:0; padding:0; overflow:hidden; background:transparent; }
               #stage { width:100%; height:100%; display:block; background:transparent; filter: drop-shadow(0 6px 10px rgba(8, 12, 26, 0.45)); }
             </style>
-            <script>
-              window.process = { env: { NODE_ENV: 'production' } };
-            </script>
-            <script src="./live2dcubismcore.min.js"></script>
-            <script src="./pixi.min.js"></script>
-            <script>
-              window.PIXI = PIXI;
-            </script>
-            <script src="./cubism4.min.js"></script>
+            <script src="live2dcubismcore.min.js"></script>
+            <script src="pixi.min.js"></script>
+            <script src="cubism4.min.js"></script>
           </head>
           <body>
           <canvas id="stage"></canvas>
@@ -3477,7 +3419,6 @@ jobs:
               height: 472,
               antialias: true,
               autoDensity: true,
-              powerPreference: 'high-performance',
               resolution: Math.min(window.devicePixelRatio || 1, 3),
               transparent: true,
               backgroundAlpha: 0
@@ -3499,8 +3440,8 @@ jobs:
 
             function fitModel() {
               if (!model) return;
-              const w = canvas.clientWidth || window.innerWidth || 124;
-              const h = canvas.clientHeight || window.innerHeight || 176;
+              const w = canvas.clientWidth || window.innerWidth || 112;
+              const h = canvas.clientHeight || window.innerHeight || 162;
               app.renderer.resize(w, h);
               const bounds = model.getLocalBounds();
               const rawW = Math.max(1, bounds.width);
@@ -3515,7 +3456,7 @@ jobs:
 
             async function loadModel(id) {
               currentModelId = id === 'haru' ? 'haru' : 'hiyori';
-              const path = `./live2d/${currentModelId}/model3.json`;
+              const path = `live2d/${currentModelId}/model3.json`;
               try {
                 const next = await PIXI.live2d.Live2DModel.from(path, { autoInteract: false });
                 if (model) {
@@ -3713,12 +3654,16 @@ jobs:
       - name: Build APK with Gradle
         shell: bash
         run: |
-          set -euo pipefail
-          gradle --no-daemon --stacktrace assembleDebug
+          if ! gradle --no-daemon assembleDebug > /tmp/gradle_build.log 2>&1; then
+            echo "=== ASOSIY XATO QATORLARI ==="
+            grep -E "^e:|FAILURE:|What went wrong|Execution failed" -A 12 /tmp/gradle_build.log || tail -n 80 /tmp/gradle_build.log
+            exit 1
+          fi
+          tail -n 15 /tmp/gradle_build.log
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Yuna-Live2D-OS-v3.5.8-APK
+          name: Yuna-Live2D-OS-v3.6.0-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
