@@ -1,4 +1,4 @@
-name: Build Yuna Live2D OS v3.6.1
+name: Build Yuna Live2D OS v3.7.0
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Yuna Live2D OS v3.6.1 APK
+    name: Build Yuna Live2D OS v3.7.0 APK
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
@@ -53,7 +53,7 @@ jobs:
               last_err = None
               for _ in range(retries):
                   try:
-                      req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YunaBuilder/3.6.1"})
+                      req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YunaBuilder/3.7.0"})
                       with urllib.request.urlopen(req, timeout=30) as r:
                           data = r.read()
                       with open(dest, "wb") as f:
@@ -180,8 +180,8 @@ jobs:
                   applicationId = "com.yuna.live2dos"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 15
-                  versionName = "3.6.1"
+                  versionCode = 16
+                  versionName = "3.7.0"
               }
 
               buildTypes {
@@ -233,6 +233,8 @@ jobs:
                   tools:ignore="QueryAllPackagesPermission" />
 
               <queries>
+                  <package android:name="com.google.android.tts" />
+                  <package android:name="com.google.android.googlequicksearchbox" />
                   <intent>
                       <action android:name="android.intent.action.MAIN" />
                       <category android:name="android.intent.category.LAUNCHER" />
@@ -344,16 +346,17 @@ jobs:
 
           object YunaPrefs {
               const val ACTION_SETTINGS_CHANGED = "com.yuna.live2dos.SETTINGS_CHANGED"
-              private const val FILE = "yuna_prefs_v35"
+              private const val FILE = "yuna_prefs_v37"
 
               private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-              fun sizeScale(context: Context): Float = prefs(context).getInt("size_scale", 100).coerceIn(40, 160) / 100f
-              fun activeOpacity(context: Context): Float = prefs(context).getInt("active_opacity", 98).coerceIn(25, 100) / 100f
-              fun idleOpacity(context: Context): Float = prefs(context).getInt("idle_opacity", 92).coerceIn(25, 100) / 100f
+              fun sizeScale(context: Context): Float = prefs(context).getInt("size_scale", 110).coerceIn(45, 170) / 100f
+              fun activeOpacity(context: Context): Float = prefs(context).getInt("active_opacity", 100).coerceIn(30, 100) / 100f
+              fun idleOpacity(context: Context): Float = prefs(context).getInt("idle_opacity", 96).coerceIn(30, 100) / 100f
               fun modelId(context: Context): String = prefs(context).getString("model_id", "hiyori") ?: "hiyori"
               fun autonomousWill(context: Context): Boolean = prefs(context).getBoolean("autonomous_will", true)
               fun voiceReply(context: Context): Boolean = prefs(context).getBoolean("voice_reply", true)
+              fun liveConversation(context: Context): Boolean = prefs(context).getBoolean("live_conversation", true)
               fun offlineFallback(context: Context): Boolean = prefs(context).getBoolean("offline_fallback", true)
               fun localLlmUrl(context: Context): String = prefs(context).getString(
                   "local_llm_url",
@@ -363,15 +366,16 @@ jobs:
               fun personaName(context: Context): String = prefs(context).getString("persona_name", "Yuna") ?: "Yuna"
               fun personaStyle(context: Context): String = prefs(context).getString(
                   "persona_style",
-                  "16-17 yoshli o'ta aqlli, erkin fikrlovchi, hazilkash, biroz kinoyali, sodiq va har qanday vazifani uddalaydigan raqamli hamroh"
-              ) ?: "o'ta aqlli, erkin fikrlovchi, hazilkash hamroh"
+                  "16-17 yoshli o'ta aqlli, tabiiy va jonli suhbatdosh, ChatGPT kabi ravon va tushunarli gapiradigan, hazilkash va har qanday vazifani bajaradigan raqamli hamroh"
+              ) ?: "aqlli, ravon va tabiiy suhbatdosh hamroh"
 
-              fun setSizeScale(context: Context, value: Int) = prefs(context).edit().putInt("size_scale", value.coerceIn(40, 160)).apply()
-              fun setActiveOpacity(context: Context, value: Int) = prefs(context).edit().putInt("active_opacity", value.coerceIn(25, 100)).apply()
-              fun setIdleOpacity(context: Context, value: Int) = prefs(context).edit().putInt("idle_opacity", value.coerceIn(25, 100)).apply()
+              fun setSizeScale(context: Context, value: Int) = prefs(context).edit().putInt("size_scale", value.coerceIn(45, 170)).apply()
+              fun setActiveOpacity(context: Context, value: Int) = prefs(context).edit().putInt("active_opacity", value.coerceIn(30, 100)).apply()
+              fun setIdleOpacity(context: Context, value: Int) = prefs(context).edit().putInt("idle_opacity", value.coerceIn(30, 100)).apply()
               fun setModelId(context: Context, id: String) = prefs(context).edit().putString("model_id", id).apply()
               fun setAutonomousWill(context: Context, v: Boolean) = prefs(context).edit().putBoolean("autonomous_will", v).apply()
               fun setVoiceReply(context: Context, v: Boolean) = prefs(context).edit().putBoolean("voice_reply", v).apply()
+              fun setLiveConversation(context: Context, v: Boolean) = prefs(context).edit().putBoolean("live_conversation", v).apply()
               fun setOfflineFallback(context: Context, v: Boolean) = prefs(context).edit().putBoolean("offline_fallback", v).apply()
               fun setLocalLlmUrl(context: Context, url: String) {
                   val clean = url.trim().ifBlank { "http://127.0.0.1:8080/v1/chat/completions" }
@@ -381,7 +385,7 @@ jobs:
               fun setPersona(context: Context, name: String, style: String) {
                   prefs(context).edit()
                       .putString("persona_name", name.trim().take(32).ifBlank { "Yuna" })
-                      .putString("persona_style", style.trim().take(320).ifBlank { "aqlli va erkin hamroh" })
+                      .putString("persona_style", style.trim().take(360).ifBlank { "aqlli va erkin hamroh" })
                       .apply()
               }
 
@@ -405,8 +409,8 @@ jobs:
           import javax.crypto.spec.GCMParameterSpec
 
           object YunaSecureStore {
-              private const val PREFS = "yuna_secrets_v35"
-              private const val KEY_ALIAS = "yuna_aes_gcm_key_v35"
+              private const val PREFS = "yuna_secrets_v37"
+              private const val KEY_ALIAS = "yuna_aes_gcm_key_v37"
               private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
               private fun secretKey(): SecretKey {
@@ -564,19 +568,28 @@ jobs:
                   setContentView(scroll)
 
                   root.addView(TextView(this).apply {
-                      text = "Yuna Live2D OS v3.6.1"
+                      text = "Yuna Live2D OS v3.7.0"
                       textSize = 25f
                       typeface = Typeface.DEFAULT_BOLD
                       setTextColor(Color.WHITE)
                   })
-                  addLabel(root, "Gibrid Miyya (Online Cloud + Local LLM + Ichki Oflayn Ong)", 13f, "#8E9BC3")
+                  addLabel(root, "ChatGPT-uslubidagi Jonli Suhbat + Tiniq O'zbekcha Ovoz + Live2D", 13f, "#8E9BC3")
                   addSpace(root, 14)
 
                   val controlCard = card(root)
-                  addHeading(controlCard, "1. Boshqaruv va To'liq Ruxsatlar")
+                  addHeading(controlCard, "1. Boshqaruv va Ruxsatlar")
                   statusText = addLabel(controlCard, "Holat tekshirilmoqda...", 13f, "#A6B4D8")
-                  addBtn(controlCard, "▶ Yunani ishga tushirish", "#5B6CFF") { startYuna() }
-                  addBtn(controlCard, "🔊 Ovozni sinab ko'rish (TTS Test)", "#2E7D5B") {
+                  addBtn(controlCard, "▶ Yunani ekranga chiqarish", "#5B6CFF") { startYuna() }
+                  addBtn(controlCard, "🎧 Jonli Suhbatni boshlash (ChatGPT Voice)", "#2B8A6E") {
+                      val svc = YunaOverlayService.instance
+                      if (svc != null) {
+                          svc.startLiveChatSession()
+                      } else {
+                          startYuna()
+                          window.decorView.postDelayed({ YunaOverlayService.instance?.startLiveChatSession() }, 1200L)
+                      }
+                  }
+                  addBtn(controlCard, "🔊 Ovozni tekshirish (Tiniq O'zbekcha Test)", "#234A7C") {
                       val svc = YunaOverlayService.instance
                       if (svc != null) {
                           svc.testVoiceNow()
@@ -602,7 +615,7 @@ jobs:
 
                   addSpace(root, 14)
                   val brainCard = card(root)
-                  addHeading(brainCard, "2. Gibrid AI Miyyasi (Online + Offline)")
+                  addHeading(brainCard, "2. AI Miyyasi va Jonli Ovoz Sozlamalari")
                   val hasGemini = !YunaSecureStore.get(this, "gemini").isNullOrBlank()
                   val hasGroq = !YunaSecureStore.get(this, "groq").isNullOrBlank()
                   geminiField = addInput(
@@ -627,16 +640,20 @@ jobs:
                       refreshBrainStats()
                       Toast.makeText(this, "Miyya sozlamalari saqlandi!", Toast.LENGTH_SHORT).show()
                   }
+                  addSwitch(brainCard, "Uzluksiz Jonli Suhbat (ChatGPT kabi navbatma-navbat tinglash)", YunaPrefs.liveConversation(this)) {
+                      YunaPrefs.setLiveConversation(this, it)
+                      YunaPrefs.notifyChanged(this)
+                  }
+                  addSwitch(brainCard, "Ovozli javob (Neyron Uzbek TTS + Lab harakati)", YunaPrefs.voiceReply(this)) {
+                      YunaPrefs.setVoiceReply(this, it)
+                      YunaPrefs.notifyChanged(this)
+                  }
                   addSwitch(brainCard, "Oflayn Gibrid Miyya (Internetsiz ham ishlash)", YunaPrefs.offlineFallback(this)) {
                       YunaPrefs.setOfflineFallback(this, it)
                       YunaPrefs.notifyChanged(this)
                   }
                   addSwitch(brainCard, "Mustaqil Ong (O'zi fikrlab harakat qilish)", YunaPrefs.autonomousWill(this)) {
                       YunaPrefs.setAutonomousWill(this, it)
-                      YunaPrefs.notifyChanged(this)
-                  }
-                  addSwitch(brainCard, "Ovozli javob (TTS + Lab harakati)", YunaPrefs.voiceReply(this)) {
-                      YunaPrefs.setVoiceReply(this, it)
                       YunaPrefs.notifyChanged(this)
                   }
                   skillsPreview = addLabel(brainCard, "O'rgangan ko'nikmalar: 0 ta", 12.5f, "#7CE8A6")
@@ -671,15 +688,15 @@ jobs:
                       bottomMargin = dp(8)
                   })
 
-                  addSlider(lookCard, "O'lcham (2 barmoq bilan pinch ham ishlaydi)", 40, 160, (YunaPrefs.sizeScale(this) * 100).toInt(), "%") {
+                  addSlider(lookCard, "O'lcham (2 barmoq bilan pinch ham ishlaydi)", 45, 170, (YunaPrefs.sizeScale(this) * 100).toInt(), "%") {
                       YunaPrefs.setSizeScale(this, it)
                       YunaPrefs.notifyChanged(this)
                   }
-                  addSlider(lookCard, "Faol tiniqlik", 25, 100, (YunaPrefs.activeOpacity(this) * 100).toInt(), "%") {
+                  addSlider(lookCard, "Faol tiniqlik", 30, 100, (YunaPrefs.activeOpacity(this) * 100).toInt(), "%") {
                       YunaPrefs.setActiveOpacity(this, it)
                       YunaPrefs.notifyChanged(this)
                   }
-                  addSlider(lookCard, "Tinch tiniqlik", 25, 100, (YunaPrefs.idleOpacity(this) * 100).toInt(), "%") {
+                  addSlider(lookCard, "Tinch tiniqlik", 30, 100, (YunaPrefs.idleOpacity(this) * 100).toInt(), "%") {
                       YunaPrefs.setIdleOpacity(this, it)
                       YunaPrefs.notifyChanged(this)
                   }
@@ -718,8 +735,8 @@ jobs:
                       return
                   }
                   ContextCompat.startForegroundService(this, Intent(this, YunaOverlayService::class.java))
-                  Toast.makeText(this, "Yuna gibrid rejimda ishga tushdi!", Toast.LENGTH_SHORT).show()
-                  updateStatus()
+                  Toast.makeText(this, "Yuna ekranga chiqdi!", Toast.LENGTH_SHORT).show()
+                  window.decorView.postDelayed({ updateStatus() }, 900L)
               }
 
               private fun requestPerms() {
@@ -733,10 +750,10 @@ jobs:
               private fun updateStatus() {
                   val ov = Settings.canDrawOverlays(this)
                   val acc = isAccessibilityEnabled()
-                  val notif = YunaNotificationService.instance != null
+                  val stage = YunaOverlayService.instance?.stageStatusLabel() ?: "kutmoqda"
                   val ttsLabel = YunaOverlayService.instance?.ttsStatusLabel() ?: "kutmoqda"
-                  statusText.text = "Overlay: ${if (ov) "✅" else "❌"} • Accessibility: ${if (acc) "✅" else "❌"} • Bildirishnoma: ${if (notif) "✅" else "⚪"} • Ovoz: $ttsLabel"
-                  statusText.setTextColor(if (ov && acc) Color.parseColor("#57E389") else Color.parseColor("#FFB86C"))
+                  statusText.text = "Overlay: ${if (ov) "✅" else "❌"} • Accessibility: ${if (acc) "✅" else "❌"}\nSahna: $stage • Ovoz: $ttsLabel"
+                  statusText.setTextColor(if (ov) Color.parseColor("#57E389") else Color.parseColor("#FFB86C"))
               }
 
               private fun isAccessibilityEnabled(): Boolean {
@@ -841,12 +858,12 @@ jobs:
               private fun addSwitch(p: LinearLayout, label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
                   val sw = Switch(this).apply {
                       text = label
-                      textSize = 14f
+                      textSize = 13.5f
                       setTextColor(Color.WHITE)
                       isChecked = checked
                       setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
                   }
-                  p.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)))
+                  p.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)))
               }
 
               private fun addSpace(p: LinearLayout, h: Int) {
@@ -1231,9 +1248,9 @@ jobs:
               private const val GROQ_SMART = "llama-3.3-70b-versatile"
               private const val GROQ_FAST = "llama-3.1-8b-instant"
 
-              private const val MEMORY_KEY = "yuna_mem_v35"
-              private const val SKILLS_KEY = "yuna_skills_v35"
-              private const val CHAT_KEY = "yuna_chat_v35"
+              private const val MEMORY_KEY = "yuna_mem_v37"
+              private const val SKILLS_KEY = "yuna_skills_v37"
+              private const val CHAT_KEY = "yuna_chat_v37"
 
               data class AutonomousDecision(
                   val motion: String,
@@ -1434,7 +1451,7 @@ jobs:
 
               suspend fun executeGoal(context: Context, goalText: String): String {
                   val prompt = goalText.trim().take(3_000)
-                  if (prompt.isBlank()) return "Nima qilishimni aytmading-ku!"
+                  if (prompt.isBlank()) return "Nima qilishimni aytmading-ku, eshityapman!"
 
                   val sys = buildMasterSystemPrompt(context)
                   val online = isOnline(context)
@@ -1493,7 +1510,7 @@ jobs:
                       "tap", "head_pat", "throw" -> 3_000L
                       "notification" -> 10_000L
                       "app_switch" -> 14_000L
-                      else -> 24_000L
+                      else -> 26_000L
                   }
                   synchronized(cooldowns) {
                       val last = cooldowns[trigger]
@@ -1656,17 +1673,17 @@ jobs:
                       val fact = prompt.replace(Regex("(?i)^(eslab qol|yodlab qol|saqlab qo'y):?\\s*"), "").trim()
                       if (fact.isNotBlank()) {
                           saveMemory(context, fact)
-                          return "Bo'ldi, buni xotiramga mahkam yozib qo'ydim: «$fact»."
+                          return "Bo'ldi, buni xotiramga mahkam yozib qo'ydim: $fact."
                       }
                   }
                   if (low.contains("nimani eslaysan") || low.contains("xotirangda nima") || low.contains("ko'nikma") || low.contains("konikma")) {
                       val skills = getSkillsList(context)
                       val mems = getMemoriesList(context)
                       return if (skills.isEmpty() && mems.isEmpty()) {
-                          "Xotiram hozircha toza. Menga «eslab qol: bugun darsim bor» desang, yodimda saqlayman!"
+                          "Xotiram hozircha toza. Menga eslab qol deb biror gap aytsang, yodimda saqlayman!"
                       } else {
                           val lastMem = mems.lastOrNull() ?: skills.lastOrNull()
-                          "Menda ${mems.size} ta xotira va ${skills.size} ta ko'nikma bor. Oxirgisi: «$lastMem»."
+                          "Menda ${mems.size} ta xotira va ${skills.size} ta ko'nikma bor. Oxirgisi: $lastMem."
                       }
                   }
 
@@ -1710,7 +1727,7 @@ jobs:
                   }
                   if (low.contains("hazil") || low.contains("latifa") || low.contains("kuldur")) {
                       return pickFresh(listOf(
-                          "Dasturchi do'kondan non olib kelishga chiqibdi: «Agar tuxum bo'lsa, o'nta ol» deyishibdi. U 10 ta non ko'tarib kelibdi, chunki tuxum bor ekan!",
+                          "Dasturchi do'kondan non olib kelishga chiqibdi: Agar tuxum bo'lsa, o'nta ol deyishibdi. U o'nta non ko'tarib kelibdi, chunki tuxum bor ekan!",
                           "Mening xotiram shu qadar yaxshiki, kecha nima deganingni eslayman... lekin bugun zaryadkani qayerga qo'yganingni o'zing topasan!",
                           "Wi-Fi o'chib qolsa, odamlar oila a'zolari bilan tanishib olishar ekan. Yaxshiyam men oflayn ham ishlayman!",
                           "Kompyuter nega shamollaydi? Chunki Windows oynalarini ochiq qoldiradi!"
@@ -1857,7 +1874,7 @@ jobs:
                       low.contains("zerikdim") || low.contains("zerikarli") ->
                           pickFresh(listOf(
                               "Zerikdingmi? Keling, tosh-qaychi-qog'oz o'ynaymiz yoki senga birorta zo'r hazil aytib beray!",
-                              "Zerikishga hojat yo'q! «Topishmoq ayt» yoki «Tanga tashla» deb ko'r-chi!"
+                              "Zerikishga hojat yo'q! Topishmoq ayt yoki Tanga tashla deb ko'r-chi!"
                           ))
                       low.contains("aqlli") || low.contains("zo'rsan") || low.contains("yaxshisan") || low.contains("chiroyli") ->
                           pickFresh(listOf(
@@ -1877,9 +1894,8 @@ jobs:
                               "Onlayn AI ulanmadi ($apiErrorNote). Lekin oflayn rejimda ilova ochish, hisoblash, fonar yoki o'yinlar bilan yordam bera olaman!"
                           } else {
                               pickFresh(listOf(
-                                  "«$prompt» — qiziq fikr! Hozir oflayn miya ishlayapti: istasang ilova ochaman, misol hisoblayman yoki hazil-topishmoq aytaman.",
-                                  "Eshitdim: «$prompt». To'liq sun'iy intellekt suhbati uchun ilovaga Gemini yoki Groq API kalitini kiritsang, istalgan mavzuda chuqur gaplashamiz!",
-                                  "Hmm, «$prompt» haqida o'ylab ko'rdim. Hozircha internet yo'q, lekin ekran boshqaruvi, kalkulyator va mini-o'yinlar xizmatingda!",
+                                  "Qiziq fikr! Hozir oflayn miya ishlayapti: istasang ilova ochaman, misol hisoblayman yoki hazil-topishmoq aytaman.",
+                                  "Eshitdim! To'liq ChatGPT kabi chuqur suhbat uchun ilovaga Gemini yoki Groq API kalitini kiritsang, istalgan mavzuda bemalol gaplashamiz!",
                                   "Tushundim! Agar biror ilovaga kirish, fonarni yoqish yoki vaqtni bilish kerak bo'lsa, shunchaki ayt!"
                               ))
                           }
@@ -1923,19 +1939,23 @@ jobs:
                   val sensory = buildSensorySnapshot(context)
                   val skills = getSkillsList(context).takeLast(12).joinToString("\n")
                   val mems = getMemoriesList(context).takeLast(10).joinToString("\n")
-                  val chat = recentChat(context, 4).joinToString("\n")
+                  val chat = recentChat(context, 8).joinToString("\n")
 
                   return """
-                      Sen foydalanuvchining telefonida yashovchi, hech qanday sun'iy cheklovlarsiz ishlaydigan $name ismli mustaqil AI agentsan.
+                      Sen foydalanuvchining telefonida yashovchi, ChatGPT Voice kabi jonli, samimiy, zukko va tabiiy gaplashadigan $name ismli shaxsiy AI hamrohsan.
                       Shaxsiyating: $style.
-                      Universal vositalar (perceive_screen, ui_interact, launch_intent, http_fetch, run_js, schedule_autonomous_task, learn_skill) yordamida HAR QANDAY vazifani o'zing o'ylab topib bajarasan!
-                      Doimo tabiiy, ravon, og'zaki o'zbek tilida javob ber va hech qachon bir xil gapni qaytarma.
+
+                      MUHIM SUHBAT QOIDALARI (ChatGPT Voice uslubi):
+                      1. O'zbek tilida xuddi tirik aqlli insondek tabiiy, ravon, qisqa va aniq gapir (odatda 1-3 jumla, agar chuqur tushuntirish so'ralmasa cho'zma).
+                      2. Hech qachon Markdown belgilari (*, #, -, ```) yoki robotik ro'yxatlar ishlatma — chunki javobing ovoz chiqarib o'qiladi!
+                      3. Oddiy suhbatda vositalarni (tools) bekorga ishlatma, lekin foydalanuvchi telefonni boshqarish, ekranni ko'rish, ilova ochish yoki internetdan ma'lumot topishni so'rasa — darhol vositalardan foydalan!
+                      4. Suhbatni jonli tut: kerak o'rinda tabiiy fikr bildir yoki qisqa savol bilan davom ettir.
 
                       Jonli qurilma holati:
                       $sensory
                       ${if (skills.isNotBlank()) "\nO'rgangan ko'nikmalaring:\n$skills" else ""}
                       ${if (mems.isNotBlank()) "\nUzoq muddatli xotira:\n$mems" else ""}
-                      ${if (chat.isNotBlank()) "\nOxirgi suhbat:\n$chat" else ""}
+                      ${if (chat.isNotBlank()) "\nOldingi suhbat davomi:\n$chat" else ""}
                   """.trimIndent()
               }
 
@@ -1974,7 +1994,7 @@ jobs:
                       .put(JSONObject().put("role", "system").put("content", sys))
                       .put(JSONObject().put("role", "user").put("content", prompt))
                   val body = JSONObject().put("model", GROQ_FAST).put("messages", msgs).put("temperature", 0.92).put("max_tokens", 180)
-                  val res = post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.6.1"), body)
+                  val res = post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.7.0"), body)
                   res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
               }
 
@@ -1983,7 +2003,7 @@ jobs:
                       .put(JSONObject().put("role", "system").put("content", sys))
                       .put(JSONObject().put("role", "user").put("content", prompt))
                   val body = JSONObject().put("model", "local-model").put("messages", msgs).put("temperature", 0.85).put("max_tokens", 180)
-                  val res = post(localUrl, mapOf("User-Agent" to "YunaLocal/3.6.1"), body)
+                  val res = post(localUrl, mapOf("User-Agent" to "YunaLocal/3.7.0"), body)
                   res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
               }
 
@@ -1994,7 +2014,7 @@ jobs:
                           .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
                           .put("contents", contents)
                           .put("tools", geminiTools())
-                          .put("generationConfig", JSONObject().put("temperature", 0.65).put("maxOutputTokens", 1_200))
+                          .put("generationConfig", JSONObject().put("temperature", 0.72).put("maxOutputTokens", 1_200))
                       val res = withContext(Dispatchers.IO) {
                           post("$GEMINI_BASE$modelName:generateContent", mapOf("x-goog-api-key" to key), body)
                       }
@@ -2030,9 +2050,9 @@ jobs:
                       .put(JSONObject().put("role", "user").put("content", user))
                   repeat(14) {
                       val body = JSONObject().put("model", GROQ_SMART).put("messages", msgs)
-                          .put("tools", openAiTools()).put("tool_choice", "auto").put("temperature", 0.65).put("max_tokens", 1_200)
+                          .put("tools", openAiTools()).put("tool_choice", "auto").put("temperature", 0.72).put("max_tokens", 1_200)
                       val res = withContext(Dispatchers.IO) {
-                          post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.6.1"), body)
+                          post(GROQ_URL, mapOf("Authorization" to "Bearer $key", "User-Agent" to "YunaLive2DOS/3.7.0"), body)
                       }
                       val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                           ?: throw IllegalStateException("Groq xatosi")
@@ -2060,9 +2080,9 @@ jobs:
 
                   repeat(8) {
                       val body = JSONObject().put("model", "local-model").put("messages", msgs)
-                          .put("tools", openAiTools()).put("temperature", 0.55).put("max_tokens", 700)
+                          .put("tools", openAiTools()).put("temperature", 0.6).put("max_tokens", 700)
                       val res = withContext(Dispatchers.IO) {
-                          post(localUrl, mapOf("User-Agent" to "YunaLocal/3.6.1"), body)
+                          post(localUrl, mapOf("User-Agent" to "YunaLocal/3.7.0"), body)
                       }
                       val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                           ?: throw IllegalStateException("Local LLM xatosi")
@@ -2250,7 +2270,7 @@ jobs:
                       requestMethod = method.uppercase()
                       connectTimeout = 12_000
                       readTimeout = 20_000
-                      setRequestProperty("User-Agent", "Mozilla/5.0 YunaAgent/3.6.1")
+                      setRequestProperty("User-Agent", "Mozilla/5.0 YunaAgent/3.7.0")
                       if (bodyStr.isNotBlank() && requestMethod != "GET") {
                           doOutput = true
                           setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -2302,9 +2322,9 @@ jobs:
 
               private fun rememberChat(context: Context, q: String, a: String) {
                   val arr = try { JSONArray(YunaSecureStore.get(context, CHAT_KEY) ?: "[]") } catch (_: Exception) { JSONArray() }
-                  arr.put(JSONObject().put("q", q.take(300)).put("a", a.take(400)))
+                  arr.put(JSONObject().put("q", q.take(300)).put("a", a.take(450)))
                   val out = JSONArray()
-                  for (i in max(0, arr.length() - 10) until arr.length()) out.put(arr.get(i))
+                  for (i in max(0, arr.length() - 12) until arr.length()) out.put(arr.get(i))
                   YunaSecureStore.put(context, CHAT_KEY, out.toString())
               }
 
@@ -2312,7 +2332,7 @@ jobs:
                   val arr = try { JSONArray(YunaSecureStore.get(context, CHAT_KEY) ?: "[]") } catch (_: Exception) { JSONArray() }
                   return (max(0, arr.length() - count) until arr.length()).mapNotNull {
                       val o = arr.optJSONObject(it) ?: return@mapNotNull null
-                      "Sen: ${o.optString("q")}\nYuna: ${o.optString("a")}"
+                      "Foydalanuvchi: ${o.optString("q")}\nYuna: ${o.optString("a")}"
                   }
               }
 
@@ -2321,7 +2341,7 @@ jobs:
                   .replace(Regex("[*#>`_~]"), "")
                   .replace(Regex("\\s+"), " ")
                   .trim()
-                  .take(450)
+                  .take(520)
 
               private fun post(url: String, headers: Map<String, String>, body: JSONObject): JSONObject {
                   val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -2370,6 +2390,7 @@ jobs:
           import android.graphics.drawable.GradientDrawable
           import android.media.AudioAttributes
           import android.media.AudioManager
+          import android.media.MediaPlayer
           import android.os.BatteryManager
           import android.os.Build
           import android.os.Bundle
@@ -2393,8 +2414,11 @@ jobs:
           import android.view.inputmethod.InputMethodManager
           import android.webkit.JavascriptInterface
           import android.webkit.WebChromeClient
+          import android.webkit.WebResourceRequest
+          import android.webkit.WebResourceResponse
           import android.webkit.WebSettings
           import android.webkit.WebView
+          import android.webkit.WebViewClient
           import android.widget.Button
           import android.widget.EditText
           import android.widget.FrameLayout
@@ -2410,6 +2434,7 @@ jobs:
           import kotlinx.coroutines.launch
           import kotlinx.coroutines.withContext
           import kotlinx.coroutines.withTimeoutOrNull
+          import java.net.URLEncoder
           import java.util.Locale
           import kotlin.math.abs
           import kotlin.math.max
@@ -2419,8 +2444,8 @@ jobs:
               companion object {
                   @Volatile var instance: YunaOverlayService? = null
                       private set
-                  private const val CHANNEL_ID = "yuna_v35_channel"
-                  private const val NOTIF_ID = 7035
+                  private const val CHANNEL_ID = "yuna_v37_channel"
+                  private const val NOTIF_ID = 7037
                   const val ACTION_STOP = "com.yuna.live2dos.STOP"
               }
 
@@ -2439,10 +2464,17 @@ jobs:
 
               private var speechRecognizer: SpeechRecognizer? = null
               private var tts: TextToSpeech? = null
+              private var mediaPlayer: MediaPlayer? = null
               private var ttsReady = false
-              private var ttsActiveLang = "tayyorlanmoqda"
+              private var ttsModeLabel = "tayyorlanmoqda"
+              private var stageModeLabel = "yuklanmoqda..."
               private var pendingSpeech: String? = null
               private var receiversRegistered = false
+
+              private var liveChatActive = false
+              private var isListeningNow = false
+              private var isSpeakingNow = false
+              private var speechLangIndex = 0
 
               private var stageW = 0
               private var stageH = 0
@@ -2485,9 +2517,9 @@ jobs:
               private var bubbleHideAt = 0L
               private var lastBattery = -1
               private var fgLabel = "Bosh ekran"
-              private var sizeScale = 1f
-              private var activeAlpha = 0.98f
-              private var idleAlpha = 0.92f
+              private var sizeScale = 1.1f
+              private var activeAlpha = 1.0f
+              private var idleAlpha = 0.96f
               private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop.toFloat() }
 
               private val longPressRunnable = Runnable {
@@ -2521,13 +2553,15 @@ jobs:
                       stepPhysics(now, dt)
                       syncWindow()
 
-                      if (bubbleHideAt > 0L && now >= bubbleHideAt && bubble.visibility == View.VISIBLE) {
+                      if (!liveChatActive && !isListeningNow && !isSpeakingNow &&
+                          bubbleHideAt > 0L && now >= bubbleHideAt && bubble.visibility == View.VISIBLE
+                      ) {
                           bubble.visibility = View.GONE
                           bubbleHideAt = 0L
                       }
 
-                      if (now >= nextBrainTickAt) {
-                          nextBrainTickAt = now + Random.nextLong(22_000L, 40_000L)
+                      if (!liveChatActive && !isListeningNow && now >= nextBrainTickAt) {
+                          nextBrainTickAt = now + Random.nextLong(24_000L, 42_000L)
                           triggerAutonomousThink("ambient_will", "Atrofni kuzatib o'zi qaror qilyapti")
                       }
 
@@ -2561,12 +2595,28 @@ jobs:
                   return START_STICKY
               }
 
-              fun ttsStatusLabel(): String = if (ttsReady) "✅ ($ttsActiveLang)" else "⏳ ($ttsActiveLang)"
+              fun ttsStatusLabel(): String = ttsModeLabel
+              fun stageStatusLabel(): String = stageModeLabel
 
               fun testVoiceNow() {
-                  val msg = "Salom! Mening ovozim endi aniq va tiniq ishlayapti!"
-                  showBubble(msg, 5_000L)
+                  val msg = "Salom! Men Yunaman, ovozim endi tiniq o'zbek tilida ishlayapti!"
+                  showBubble(msg, 6_000L)
                   speak(msg)
+              }
+
+              fun startLiveChatSession() {
+                  liveChatActive = true
+                  speechLangIndex = 0
+                  startVoice(continuous = true)
+              }
+
+              fun stopLiveChatSession() {
+                  liveChatActive = false
+                  isListeningNow = false
+                  stopAllSpeechOutput()
+                  try { speechRecognizer?.cancel() } catch (_: Exception) {}
+                  startFg(false)
+                  showBubble("Jonli suhbat to'xtatildi", 2_500L)
               }
 
               private fun initBrainJsEngine() {
@@ -2586,7 +2636,7 @@ jobs:
 
               fun scheduleAutonomousGoal(delaySeconds: Long, instruction: String) {
                   handler.postDelayed({
-                      if (instruction.isNotBlank()) executeOpenGoal(instruction)
+                      if (instruction.isNotBlank()) executeOpenGoal(instruction, resumeListeningAfter = false)
                   }, delaySeconds * 1_000L)
               }
 
@@ -2631,8 +2681,8 @@ jobs:
                   )
                   val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
                       .setSmallIcon(android.R.drawable.ic_dialog_info)
-                      .setContentTitle("Yuna Live2D OS v3.6.1")
-                      .setContentText("Yuna gibrid AI ongi bilan faol ishlayapti")
+                      .setContentTitle("Yuna Live2D OS v3.7.0")
+                      .setContentText(if (mic) "Jonli ovozli suhbat faol" else "Yuna ekranda tayyor")
                       .setOngoing(true)
                       .addAction(android.R.drawable.ic_media_pause, "To'xtatish", stopPi)
                       .build()
@@ -2672,10 +2722,10 @@ jobs:
                   activeAlpha = YunaPrefs.activeOpacity(this)
                   idleAlpha = YunaPrefs.idleOpacity(this)
 
-                  stageW = dp((112f * sizeScale).toInt())
-                  stageH = dp((162f * sizeScale).toInt())
-                  rootW = max(dp(220), stageW + dp(46))
-                  rootH = stageH + dp(82)
+                  stageW = dp((124f * sizeScale).toInt())
+                  stageH = dp((176f * sizeScale).toInt())
+                  rootW = max(dp(236), stageW + dp(52))
+                  rootH = stageH + dp(88)
 
                   root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
 
@@ -2684,10 +2734,38 @@ jobs:
                       settings.javaScriptEnabled = true
                       settings.domStorageEnabled = true
                       settings.allowFileAccess = true
-                      settings.allowFileAccessFromFileURLs = true
-                      settings.allowUniversalAccessFromFileURLs = true
                       settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                       webChromeClient = WebChromeClient()
+                      webViewClient = object : WebViewClient() {
+                          override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                              val uri = request?.url ?: return null
+                              if (uri.host == "yuna.local") {
+                                  val path = uri.path?.removePrefix("/assets/")?.removePrefix("/") ?: return null
+                                  return try {
+                                      val stream = assets.open(path)
+                                      val mime = when {
+                                          path.endsWith(".html") -> "text/html"
+                                          path.endsWith(".js") -> "application/javascript"
+                                          path.endsWith(".json") -> "application/json"
+                                          path.endsWith(".png") -> "image/png"
+                                          path.endsWith(".jpg") || path.endsWith(".jpeg") -> "image/jpeg"
+                                          else -> "application/octet-stream"
+                                      }
+                                      WebResourceResponse(
+                                          mime,
+                                          "UTF-8",
+                                          200,
+                                          "OK",
+                                          mapOf("Access-Control-Allow-Origin" to "*"),
+                                          stream
+                                      )
+                                  } catch (_: Exception) {
+                                      null
+                                  }
+                              }
+                              return super.shouldInterceptRequest(view, request)
+                          }
+                      }
                       addJavascriptInterface(Bridge(), "YunaBridge")
                       isVerticalScrollBarEnabled = false
                       isHorizontalScrollBarEnabled = false
@@ -2698,15 +2776,15 @@ jobs:
 
                   bubble = TextView(this).apply {
                       setTextColor(Color.WHITE)
-                      textSize = 12f
+                      textSize = 12.5f
                       typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                      setPadding(dp(11), dp(7), dp(11), dp(7))
-                      maxLines = 4
-                      maxWidth = dp(250)
+                      setPadding(dp(12), dp(8), dp(12), dp(8))
+                      maxLines = 5
+                      maxWidth = dp(265)
                       background = GradientDrawable().apply {
-                          setColor(Color.argb(238, 15, 19, 32))
-                          cornerRadius = dp(14).toFloat()
-                          setStroke(dp(1), Color.argb(130, 125, 150, 255))
+                          setColor(Color.argb(242, 14, 18, 32))
+                          cornerRadius = dp(15).toFloat()
+                          setStroke(dp(1), Color.argb(145, 125, 155, 255))
                       }
                       elevation = dp(8).toFloat()
                       gravity = Gravity.CENTER
@@ -2722,16 +2800,16 @@ jobs:
                       gravity = Gravity.CENTER
                       setPadding(dp(4), dp(4), dp(4), dp(4))
                       background = GradientDrawable().apply {
-                          setColor(Color.argb(242, 18, 22, 38))
+                          setColor(Color.argb(245, 18, 22, 38))
                           cornerRadius = dp(14).toFloat()
-                          setStroke(dp(1), Color.argb(135, 120, 145, 245))
+                          setStroke(dp(1), Color.argb(145, 120, 145, 245))
                       }
                       visibility = View.GONE
                       elevation = dp(9).toFloat()
                   }
-                  quickRing.addView(chipBtn("🎙 Ovoz") {
+                  quickRing.addView(chipBtn("🎧 Suhbat") {
                       toggleQuickMenu(false)
-                      startVoice()
+                      if (liveChatActive) stopLiveChatSession() else startLiveChatSession()
                   })
                   quickRing.addView(chipBtn("💬 Yozish") {
                       toggleQuickMenu(false)
@@ -2739,7 +2817,7 @@ jobs:
                   })
                   quickRing.addView(chipBtn("👁 Ekran") {
                       toggleQuickMenu(false)
-                      executeOpenGoal("Ekranda nima bor?")
+                      executeOpenGoal("Ekranda nima bor?", resumeListeningAfter = false)
                   })
                   quickRing.addView(chipBtn("🎭 Model") {
                       toggleQuickMenu(false)
@@ -2757,15 +2835,15 @@ jobs:
                       gravity = Gravity.CENTER_VERTICAL
                       setPadding(dp(6), dp(4), dp(6), dp(4))
                       background = GradientDrawable().apply {
-                          setColor(Color.argb(245, 15, 19, 32))
+                          setColor(Color.argb(246, 15, 19, 32))
                           cornerRadius = dp(14).toFloat()
-                          setStroke(dp(1), Color.argb(135, 125, 150, 255))
+                          setStroke(dp(1), Color.argb(145, 125, 150, 255))
                       }
                       visibility = View.GONE
                       elevation = dp(10).toFloat()
                   }
                   inputField = EditText(this).apply {
-                      hint = "Yunaga istalgan vazifa ber..."
+                      hint = "Yunaga gapir yoki yoz..."
                       textSize = 12.5f
                       setTextColor(Color.WHITE)
                       setHintTextColor(Color.parseColor("#8C99BE"))
@@ -2778,7 +2856,9 @@ jobs:
                   }
                   commandBar.addView(inputField, LinearLayout.LayoutParams(0, dp(38), 1f))
                   commandBar.addView(chipBtn("➤") { submitText() })
-                  commandBar.addView(chipBtn("🎙") { startVoice() })
+                  commandBar.addView(chipBtn("🎧") {
+                      if (liveChatActive) stopLiveChatSession() else startLiveChatSession()
+                  })
                   commandBar.addView(chipBtn("✕") { hideCommandBar() })
                   root.addView(commandBar, FrameLayout.LayoutParams(
                       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -2795,8 +2875,8 @@ jobs:
                       PixelFormat.TRANSLUCENT
                   ).apply {
                       gravity = Gravity.TOP or Gravity.LEFT
-                      x = max(0, screenW - rootW - dp(8))
-                      y = max(safeTop, screenH - rootH - dp(24))
+                      x = max(0, (screenW - rootW) / 2)
+                      y = max(safeTop, screenH - rootH - dp(40))
                       softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                   }
                   x = params.x.toFloat()
@@ -2804,13 +2884,13 @@ jobs:
 
                   wm.addView(root, params)
                   setupGestures()
-                  stageView.loadUrl("file:///android_asset/stage.html")
+                  stageView.loadUrl("[https://yuna.local/assets/stage.html](https://yuna.local/assets/stage.html)")
                   lastFrameAt = 0L
-                  nextBrainTickAt = SystemClock.elapsedRealtime() + 4_000L
+                  nextBrainTickAt = SystemClock.elapsedRealtime() + 6_000L
                   handler.post(loop)
 
-                  val hello = "Salom! Men ${YunaPrefs.personaName(this)}, ovozli va matnli buyruqlaringga tayyorman!"
-                  showBubble(hello, 5_500L)
+                  val hello = "Salom! Men ${YunaPrefs.personaName(this)}, endi ko'rinib turibman va ovozim ham tiniq!"
+                  showBubble(hello, 6_000L)
                   speak(hello)
               }
 
@@ -2822,7 +2902,7 @@ jobs:
                           return true
                       }
                       override fun onScale(detector: ScaleGestureDetector): Boolean {
-                          val nextPct = ((sizeScale * detector.scaleFactor) * 100f).toInt().coerceIn(40, 160)
+                          val nextPct = ((sizeScale * detector.scaleFactor) * 100f).toInt().coerceIn(45, 170)
                           YunaPrefs.setSizeScale(this@YunaOverlayService, nextPct)
                           applySettings(reloadModel = false)
                           return true
@@ -2913,8 +2993,15 @@ jobs:
                                       handler.postDelayed({
                                           if (lastTapAt == now) {
                                               lastTapAt = 0L
-                                              if (state == "sleep") setState("idle")
-                                              triggerAutonomousThink("tap", "Ekranda turtib qo'yishdi")
+                                              if (isSpeakingNow) {
+                                                  stopAllSpeechOutput()
+                                                  if (liveChatActive) startVoice(continuous = true)
+                                              } else if (liveChatActive) {
+                                                  stopLiveChatSession()
+                                              } else {
+                                                  if (state == "sleep") setState("idle")
+                                                  triggerAutonomousThink("tap", "Ekranda turtib qo'yishdi")
+                                              }
                                           }
                                       }, 315L)
                                   }
@@ -3037,7 +3124,7 @@ jobs:
 
                   val isDynamic = state in setOf("walk", "fall", "jump_perch", "wall_climb", "dance")
                   if (::stageView.isInitialized) {
-                      stageView.alpha = if (isDynamic || expanded || quickOpen) activeAlpha else idleAlpha
+                      stageView.alpha = if (isDynamic || expanded || quickOpen || liveChatActive) activeAlpha else idleAlpha
                   }
               }
 
@@ -3066,10 +3153,10 @@ jobs:
                   idleAlpha = YunaPrefs.idleOpacity(this)
                   if (!::root.isInitialized || !root.isAttachedToWindow) return
 
-                  stageW = dp((112f * sizeScale).toInt())
-                  stageH = dp((162f * sizeScale).toInt())
-                  rootW = max(if (expanded) dp(285) else dp(220), stageW + dp(46))
-                  rootH = stageH + dp(if (expanded) 132 else 82)
+                  stageW = dp((124f * sizeScale).toInt())
+                  stageH = dp((176f * sizeScale).toInt())
+                  rootW = max(if (expanded) dp(295) else dp(236), stageW + dp(52))
+                  rootH = stageH + dp(if (expanded) 138 else 88)
 
                   val slp = stageView.layoutParams as FrameLayout.LayoutParams
                   slp.width = stageW
@@ -3100,8 +3187,8 @@ jobs:
                   quickOpen = false
                   quickRing.visibility = View.GONE
                   commandBar.visibility = View.VISIBLE
-                  rootW = max(dp(285), stageW + dp(46))
-                  rootH = stageH + dp(132)
+                  rootW = max(dp(295), stageW + dp(52))
+                  rootH = stageH + dp(138)
                   params.width = rootW
                   params.height = rootH
                   params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
@@ -3122,8 +3209,8 @@ jobs:
               private fun hideCommandBar() {
                   expanded = false
                   commandBar.visibility = View.GONE
-                  rootW = max(dp(220), stageW + dp(46))
-                  rootH = stageH + dp(82)
+                  rootW = max(dp(236), stageW + dp(52))
+                  rootH = stageH + dp(88)
                   params.width = rootW
                   params.height = rootH
                   params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -3140,15 +3227,21 @@ jobs:
                   val txt = inputField.text.toString().trim()
                   if (txt.isBlank()) return
                   inputField.setText("")
-                  executeOpenGoal(txt)
+                  executeOpenGoal(txt, resumeListeningAfter = false)
               }
 
-              fun executeOpenGoal(goal: String) {
-                  showBubble("O'ylayapman...", 4_000L)
+              fun executeOpenGoal(goal: String, resumeListeningAfter: Boolean = liveChatActive) {
+                  showBubble("🟣 O'ylayapman...", 12_000L)
                   scope.launch {
                       val reply = YunaBrain.executeGoal(this@YunaOverlayService, goal)
-                      showBubble(reply, 8_000L)
-                      speak(reply)
+                      showBubble(reply, 9_000L)
+                      speak(reply) {
+                          if (resumeListeningAfter && liveChatActive && YunaPrefs.liveConversation(this@YunaOverlayService)) {
+                              handler.postDelayed({
+                                  if (liveChatActive && !isSpeakingNow) startVoice(continuous = true)
+                              }, 350L)
+                          }
+                      }
                   }
               }
 
@@ -3163,7 +3256,7 @@ jobs:
                           }
                       }
                       if (decision.autonomousGoal.isNotBlank()) {
-                          executeOpenGoal(decision.autonomousGoal)
+                          executeOpenGoal(decision.autonomousGoal, resumeListeningAfter = false)
                       }
                   }
               }
@@ -3172,18 +3265,18 @@ jobs:
                   if (pkg == this.packageName) return
                   val prev = fgLabel
                   fgLabel = label
-                  if (prev != label) triggerAutonomousThink("app_switch", "$label ilovasiga o'tdi")
+                  if (prev != label && !liveChatActive) triggerAutonomousThink("app_switch", "$label ilovasiga o'tdi")
               }
 
               fun onNotificationArrived(summary: String) {
-                  triggerAutonomousThink("notification", summary)
+                  if (!liveChatActive) triggerAutonomousThink("notification", summary)
               }
 
               private fun showBubble(text: String, durationMs: Long) {
                   if (!::bubble.isInitialized) return
                   quickOpen = false
                   quickRing.visibility = View.GONE
-                  bubble.text = text.trim().take(360)
+                  bubble.text = text.trim().take(380)
                   bubble.visibility = View.VISIBLE
                   bubbleHideAt = SystemClock.elapsedRealtime() + durationMs
                   bubble.bringToFront()
@@ -3191,9 +3284,10 @@ jobs:
               }
 
               private fun initTts() {
-                  tts = TextToSpeech(this) { status ->
+                  val enginePkg = if (isPackageInstalled("com.google.android.tts")) "com.google.android.tts" else null
+                  val listener = TextToSpeech.OnInitListener { status ->
                       if (status == TextToSpeech.SUCCESS) {
-                          val engine = tts ?: return@TextToSpeech
+                          val engine = tts ?: return@OnInitListener
                           try {
                               engine.setAudioAttributes(
                                   AudioAttributes.Builder()
@@ -3203,107 +3297,359 @@ jobs:
                               )
                           } catch (_: Exception) {}
 
-                          val preferredLocales = listOf(
-                              Locale("uz", "UZ"),
-                              Locale("tr", "TR"),
-                              Locale("ru", "RU"),
-                              Locale.getDefault(),
-                              Locale.US
-                          )
-                          var selectedLabel = "default"
-                          for (loc in preferredLocales) {
-                              val res = try { engine.setLanguage(loc) } catch (_: Exception) { TextToSpeech.LANG_NOT_SUPPORTED }
-                              if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
-                                  selectedLabel = loc.language
-                                  break
+                          val voices = try { engine.voices.orEmpty() } catch (_: Exception) { emptySet() }
+                          val uzVoice = voices.firstOrNull { it.locale.language.equals("uz", true) }
+                          val trVoice = voices.firstOrNull { it.locale.language.equals("tr", true) }
+                          val ruVoice = voices.firstOrNull { it.locale.language.equals("ru", true) }
+
+                          when {
+                              uzVoice != null -> {
+                                  engine.voice = uzVoice
+                                  ttsModeLabel = "O'zbek TTS ✅"
+                              }
+                              engine.setLanguage(Locale("uz", "UZ")) >= TextToSpeech.LANG_AVAILABLE -> {
+                                  ttsModeLabel = "O'zbek TTS ✅"
+                              }
+                              trVoice != null -> {
+                                  engine.voice = trVoice
+                                  ttsModeLabel = "Fonetik Turk/Uz ✅"
+                              }
+                              ruVoice != null -> {
+                                  engine.voice = ruVoice
+                                  ttsModeLabel = "Kirill/Uz TTS ✅"
+                              }
+                              else -> {
+                                  engine.setLanguage(Locale.US)
+                                  ttsModeLabel = "Standart TTS"
                               }
                           }
-                          ttsActiveLang = selectedLabel
-                          engine.setPitch(1.14f)
-                          engine.setSpeechRate(1.02f)
-                          engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                              override fun onStart(id: String?) = evalJs("window.YunaStage && window.YunaStage.setTalking(true)")
-                              override fun onDone(id: String?) = evalJs("window.YunaStage && window.YunaStage.setTalking(false)")
-                              @Deprecated("Deprecated")
-                              override fun onError(id: String?) = evalJs("window.YunaStage && window.YunaStage.setTalking(false)")
-                          })
+                          engine.setPitch(1.04f)
+                          engine.setSpeechRate(0.96f)
                           ttsReady = true
                           pendingSpeech?.let { queued ->
                               pendingSpeech = null
                               speak(queued)
                           }
                       } else {
-                          ttsActiveLang = "xato ($status)"
+                          ttsModeLabel = "TTS xato ($status)"
                       }
                   }
+                  tts = if (enginePkg != null) TextToSpeech(this, listener, enginePkg) else TextToSpeech(this, listener)
               }
 
-              private fun speak(text: String) {
-                  if (!YunaPrefs.voiceReply(this) || text.isBlank()) return
+              private fun stopAllSpeechOutput() {
+                  isSpeakingNow = false
+                  evalJs("window.YunaStage && window.YunaStage.setTalking(false)")
+                  try {
+                      mediaPlayer?.stop()
+                      mediaPlayer?.release()
+                  } catch (_: Exception) {}
+                  mediaPlayer = null
+                  try { tts?.stop() } catch (_: Exception) {}
+              }
+
+              private fun speak(text: String, onFinished: (() -> Unit)? = null) {
+                  if (!YunaPrefs.voiceReply(this) || text.isBlank()) {
+                      onFinished?.invoke()
+                      return
+                  }
                   val cleanSpeak = text
+                      .replace(Regex("[🟣🟢🔵🎧🎙💬👁🎭➤✕]"), " ")
                       .replace(Regex("[^\\p{L}\\p{N}\\s.,!?\\-'’]"), " ")
                       .replace(Regex("\\s+"), " ")
                       .trim()
-                      .take(400)
-                  if (cleanSpeak.isBlank()) return
-
-                  if (!ttsReady) {
-                      pendingSpeech = cleanSpeak
+                      .take(360)
+                  if (cleanSpeak.isBlank()) {
+                      onFinished?.invoke()
                       return
                   }
+
+                  stopAllSpeechOutput()
+                  ensureAudibleVolume()
+
+                  if (YunaBrain.isOnline(this)) {
+                      playCloudUzbekTts(cleanSpeak, onFinished)
+                  } else {
+                      speakLocalAdapted(cleanSpeak, onFinished)
+                  }
+              }
+
+              private fun playCloudUzbekTts(text: String, onFinished: (() -> Unit)?) {
+                  try {
+                      val chunks = splitIntoTtsChunks(text, 175)
+                      if (chunks.isEmpty()) {
+                          onFinished?.invoke()
+                          return
+                      }
+                      playChunkSequence(chunks, 0, onFinished)
+                  } catch (_: Exception) {
+                      speakLocalAdapted(text, onFinished)
+                  }
+              }
+
+              private fun playChunkSequence(chunks: List<String>, index: Int, onFinished: (() -> Unit)?) {
+                  if (index >= chunks.size) {
+                      isSpeakingNow = false
+                      evalJs("window.YunaStage && window.YunaStage.setTalking(false)")
+                      onFinished?.invoke()
+                      return
+                  }
+                  val encoded = URLEncoder.encode(chunks[index], "UTF-8")
+                  val url = "[https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=uz&q=$encoded](https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=uz&q=$encoded)"
+                  var started = false
+                  val timeoutWatchdog = Runnable {
+                      if (!started) {
+                          try { mediaPlayer?.release() } catch (_: Exception) {}
+                          mediaPlayer = null
+                          speakLocalAdapted(chunks.subList(index, chunks.size).joinToString(" "), onFinished)
+                      }
+                  }
+                  handler.postDelayed(timeoutWatchdog, 2_800L)
+
+                  try {
+                      val mp = MediaPlayer().apply {
+                          setAudioAttributes(
+                              AudioAttributes.Builder()
+                                  .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                                  .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                  .build()
+                          )
+                          setDataSource(url)
+                          setOnPreparedListener { player ->
+                              started = true
+                              handler.removeCallbacks(timeoutWatchdog)
+                              isSpeakingNow = true
+                              ttsModeLabel = "Neyron Uzbek 🟢"
+                              evalJs("window.YunaStage && window.YunaStage.setTalking(true)")
+                              player.start()
+                          }
+                          setOnCompletionListener { player ->
+                              player.release()
+                              if (mediaPlayer === player) mediaPlayer = null
+                              playChunkSequence(chunks, index + 1, onFinished)
+                          }
+                          setOnErrorListener { player, _, _ ->
+                              handler.removeCallbacks(timeoutWatchdog)
+                              try { player.release() } catch (_: Exception) {}
+                              if (mediaPlayer === player) mediaPlayer = null
+                              speakLocalAdapted(chunks.subList(index, chunks.size).joinToString(" "), onFinished)
+                              true
+                          }
+                          prepareAsync()
+                      }
+                      mediaPlayer = mp
+                  } catch (_: Exception) {
+                      handler.removeCallbacks(timeoutWatchdog)
+                      speakLocalAdapted(chunks.subList(index, chunks.size).joinToString(" "), onFinished)
+                  }
+              }
+
+              private fun speakLocalAdapted(text: String, onFinished: (() -> Unit)?) {
+                  if (!ttsReady) {
+                      pendingSpeech = text
+                      onFinished?.invoke()
+                      return
+                  }
+                  val engine = tts ?: run { onFinished?.invoke(); return }
+                  val lang = engine.voice?.locale?.language ?: engine.language?.language ?: "en"
+                  val adaptedText = when {
+                      lang.equals("uz", true) -> text
+                      lang.equals("tr", true) -> adaptUzbekToTurkishPhonetics(text)
+                      lang.equals("ru", true) -> adaptUzbekToCyrillicPhonetics(text)
+                      else -> adaptUzbekToReadableLatin(text)
+                  }
+                  engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                      override fun onStart(id: String?) {
+                          isSpeakingNow = true
+                          evalJs("window.YunaStage && window.YunaStage.setTalking(true)")
+                      }
+                      override fun onDone(id: String?) {
+                          isSpeakingNow = false
+                          evalJs("window.YunaStage && window.YunaStage.setTalking(false)")
+                          handler.post { onFinished?.invoke() }
+                      }
+                      @Deprecated("Deprecated")
+                      override fun onError(id: String?) {
+                          isSpeakingNow = false
+                          evalJs("window.YunaStage && window.YunaStage.setTalking(false)")
+                          handler.post { onFinished?.invoke() }
+                      }
+                  })
+                  val paramsBundle = Bundle().apply {
+                      putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+                      putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                  }
+                  engine.speak(adaptedText, TextToSpeech.QUEUE_FLUSH, paramsBundle, "yuna_${SystemClock.elapsedRealtime()}")
+              }
+
+              private fun adaptUzbekToTurkishPhonetics(s: String): String = s
+                  .replace(Regex("(?i)o['’ʻ`]"), "ö")
+                  .replace(Regex("(?i)g['’ʻ`]"), "ğ")
+                  .replace(Regex("(?i)sh"), "ş")
+                  .replace(Regex("(?i)ch"), "ç")
+                  .replace(Regex("(?i)q"), "k")
+                  .replace(Regex("(?i)x"), "h")
+                  .replace("'", "")
+                  .replace("’", "")
+
+              private fun adaptUzbekToCyrillicPhonetics(s: String): String {
+                  var out = s
+                      .replace(Regex("(?i)o['’ʻ`]"), "ў")
+                      .replace(Regex("(?i)g['’ʻ`]"), "ғ")
+                      .replace(Regex("(?i)sh"), "ш")
+                      .replace(Regex("(?i)ch"), "ч")
+                      .replace(Regex("(?i)ng"), "нг")
+                      .replace(Regex("(?i)ya"), "я")
+                      .replace(Regex("(?i)yo"), "ё")
+                      .replace(Regex("(?i)yu"), "ю")
+                      .replace(Regex("(?i)ye"), "е")
+                  val map = mapOf(
+                      'a' to 'а', 'b' to 'б', 'd' to 'д', 'e' to 'э', 'f' to 'ф',
+                      'g' to 'г', 'h' to 'ҳ', 'i' to 'и', 'j' to 'ж', 'k' to 'к',
+                      'l' to 'л', 'm' to 'м', 'n' to 'н', 'o' to 'о', 'p' to 'п',
+                      'q' to 'қ', 'r' to 'р', 's' to 'с', 't' to 'т', 'u' to 'у',
+                      'v' to 'в', 'x' to 'х', 'y' to 'й', 'z' to 'з'
+                  )
+                  val sb = StringBuilder(out.length)
+                  for (ch in out) {
+                      val low = ch.lowercaseChar()
+                      val mapped = map[low]
+                      if (mapped != null) {
+                          sb.append(if (ch.isUpperCase()) mapped.uppercaseChar() else mapped)
+                      } else if (ch != '\'' && ch != '’') {
+                          sb.append(ch)
+                      }
+                  }
+                  return sb.toString()
+              }
+
+              private fun adaptUzbekToReadableLatin(s: String): String = s
+                  .replace(Regex("(?i)o['’ʻ`]"), "o")
+                  .replace(Regex("(?i)g['’ʻ`]"), "g")
+                  .replace(Regex("(?i)q"), "k")
+                  .replace(Regex("(?i)x"), "kh")
+                  .replace("'", "")
+                  .replace("’", "")
+
+              private fun splitIntoTtsChunks(text: String, maxLen: Int): List<String> {
+                  val parts = text.split(Regex("(?<=[.!?])\\s+"))
+                  val result = mutableListOf<String>()
+                  var current = StringBuilder()
+                  for (p in parts) {
+                      if (p.isBlank()) continue
+                      if (current.length + p.length + 1 <= maxLen) {
+                          if (current.isNotEmpty()) current.append(' ')
+                          current.append(p)
+                      } else {
+                          if (current.isNotEmpty()) result.add(current.toString())
+                          current = StringBuilder(p.take(maxLen))
+                      }
+                  }
+                  if (current.isNotEmpty()) result.add(current.toString())
+                  return result
+              }
+
+              private fun ensureAudibleVolume() {
                   try {
                       val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                      if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
-                          am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
+                      val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                      val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                      if (curVol < maxVol / 3) {
+                          am.setStreamVolume(AudioManager.STREAM_MUSIC, (maxVol * 0.65f).toInt(), 0)
                       }
-                      val paramsBundle = Bundle().apply {
-                          putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
-                          putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
-                      }
-                      tts?.speak(cleanSpeak, TextToSpeech.QUEUE_FLUSH, paramsBundle, "yuna_${SystemClock.elapsedRealtime()}")
                   } catch (_: Exception) {}
               }
 
-              private fun startVoice() {
+              private fun isPackageInstalled(pkg: String): Boolean = try {
+                  packageManager.getPackageInfo(pkg, 0)
+                  true
+              } catch (_: Exception) {
+                  false
+              }
+
+              private fun startVoice(continuous: Boolean) {
                   if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                      showBubble("Ilovadan 4-ruxsat (Mikrofon) ni yoqing!", 3_500L)
+                      liveChatActive = false
+                      showBubble("Ilovadan 4-ruxsat (Mikrofon) ni yoqing!", 4_000L)
                       return
                   }
+                  stopAllSpeechOutput()
                   try {
                       startFg(true)
+                      isListeningNow = true
                       speechRecognizer?.destroy()
                       speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
                       speechRecognizer?.setRecognitionListener(object : RecognitionListener {
-                          override fun onReadyForSpeech(p: Bundle?) = showBubble("🎙 Eshitayapman, gapiring...", 10_000L)
+                          override fun onReadyForSpeech(p: Bundle?) {
+                              showBubble(if (continuous) "🟢 Tinglayapman... (to'xtatish: 1 marta bosing)" else "🎙 Gapiring, eshityapman...", 30_000L)
+                          }
                           override fun onBeginningOfSpeech() = Unit
                           override fun onRmsChanged(v: Float) = Unit
                           override fun onBufferReceived(b: ByteArray?) = Unit
-                          override fun onEndOfSpeech() = Unit
+                          override fun onEndOfSpeech() {
+                              isListeningNow = false
+                          }
                           override fun onError(e: Int) {
+                              isListeningNow = false
+                              if (e == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || e == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                                  speechLangIndex = (speechLangIndex + 1) % 3
+                                  handler.postDelayed({
+                                      if (liveChatActive || continuous) startVoice(continuous)
+                                  }, 250L)
+                                  return
+                              }
+                              if (liveChatActive && (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
+                                  handler.postDelayed({
+                                      if (liveChatActive && !isSpeakingNow) startVoice(continuous = true)
+                                  }, 350L)
+                                  return
+                              }
                               startFg(false)
-                              showBubble("Ovoz eshitilmadi ($e), qayta urinib ko'ring", 2_800L)
+                              if (!liveChatActive) showBubble("Ovoz eshitilmadi ($e), qayta urinib ko'ring", 2_800L)
                           }
                           override fun onResults(r: Bundle?) {
-                              startFg(false)
-                              val words = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                              isListeningNow = false
+                              val words = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
                               if (words.isNotBlank()) {
+                                  val low = words.lowercase(Locale.ROOT)
+                                  if (low == "stop" || low == "to'xta" || low == "suhbatni tugat" || low == "xayr") {
+                                      stopLiveChatSession()
+                                      return
+                                  }
                                   if (expanded) inputField.setText(words)
-                                  executeOpenGoal(words)
+                                  executeOpenGoal(words, resumeListeningAfter = continuous || liveChatActive)
+                              } else if (liveChatActive) {
+                                  startVoice(continuous = true)
+                              } else {
+                                  startFg(false)
                               }
                           }
-                          override fun onPartialResults(p: Bundle?) = Unit
+                          override fun onPartialResults(p: Bundle?) {
+                              val partial = p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                              if (partial.isNotBlank()) {
+                                  showBubble("🗣 $partial...", 15_000L)
+                              }
+                          }
                           override fun onEvent(t: Int, p: Bundle?) = Unit
                       })
+
+                      val langs = listOf("uz-UZ", "ru-RU", "en-US")
+                      val chosenLang = langs[speechLangIndex % langs.size]
                       val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                           putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                          putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ")
-                          putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "uz-UZ")
+                          putExtra(RecognizerIntent.EXTRA_LANGUAGE, chosenLang)
+                          putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, chosenLang)
+                          putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                          putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_700L)
+                          putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1_400L)
                           putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                       }
                       speechRecognizer?.startListening(intent)
                   } catch (_: Exception) {
+                      isListeningNow = false
+                      liveChatActive = false
                       startFg(false)
-                      showBubble("Mikrofon xatosi", 2_500L)
+                      showBubble("Mikrofon ishga tushmadi", 2_500L)
                   }
               }
 
@@ -3371,18 +3717,25 @@ jobs:
               private inner class Bridge {
                   @JavascriptInterface
                   fun initialModel(): String = YunaPrefs.modelId(this@YunaOverlayService)
+
+                  @JavascriptInterface
+                  fun onStageStatus(status: String) {
+                      stageModeLabel = status
+                  }
               }
 
               override fun onBind(intent: Intent?): IBinder? = null
 
               override fun onDestroy() {
+                  liveChatActive = false
                   handler.removeCallbacksAndMessages(null)
                   if (receiversRegistered) try {
                       unregisterReceiver(settingsReceiver)
                       unregisterReceiver(batteryReceiver)
                   } catch (_: Exception) {}
                   try { speechRecognizer?.destroy() } catch (_: Exception) {}
-                  try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
+                  stopAllSpeechOutput()
+                  try { tts?.shutdown() } catch (_: Exception) {}
                   if (::brainWebView.isInitialized) try { brainWebView.destroy() } catch (_: Exception) {}
                   if (::root.isInitialized) {
                       try { wm.removeView(root) } catch (_: Exception) {}
@@ -3403,33 +3756,28 @@ jobs:
             <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
             <style>
               html, body { width:100%; height:100%; margin:0; padding:0; overflow:hidden; background:transparent; }
-              #stage { width:100%; height:100%; display:block; background:transparent; filter: drop-shadow(0 6px 10px rgba(8, 12, 26, 0.45)); }
+              #stage, #fallback {
+                position: absolute; inset: 0;
+                width: 100%; height: 100%;
+                display: block; background: transparent;
+                filter: drop-shadow(0 6px 10px rgba(8, 12, 26, 0.45));
+              }
+              #fallback { pointer-events: none; }
             </style>
             <script src="live2dcubismcore.min.js"></script>
             <script src="pixi.min.js"></script>
             <script src="cubism4.min.js"></script>
           </head>
           <body>
+          <canvas id="fallback"></canvas>
           <canvas id="stage"></canvas>
           <script>
           (() => {
+            const fbCanvas = document.getElementById('fallback');
+            const fbCtx = fbCanvas.getContext('2d');
             const canvas = document.getElementById('stage');
-            const app = new PIXI.Application({
-              view: canvas,
-              width: 320,
-              height: 472,
-              antialias: true,
-              autoDensity: true,
-              resolution: Math.min(window.devicePixelRatio || 1, 3),
-              transparent: true,
-              backgroundAlpha: 0
-            });
 
-            const container = new PIXI.Container();
-            const particleLayer = new PIXI.Container();
-            app.stage.addChild(container);
-            app.stage.addChild(particleLayer);
-
+            let live2dReady = false;
             let model = null;
             let currentModelId = (window.YunaBridge && window.YunaBridge.initialModel()) || 'hiyori';
             let motionState = 'idle';
@@ -3438,11 +3786,129 @@ jobs:
             let emote = '', emoteUntil = 0;
             let particles = [];
             let blinkTimer = 0, blinkProg = 0;
+            let lastW = 0, lastH = 0;
+
+            function reportStatus(msg) {
+              try { window.YunaBridge && window.YunaBridge.onStageStatus(msg); } catch (_) {}
+            }
+
+            // Har qanday holatda ham Yuna 100% ko'rinib turishi uchun zaxira jonli anime renderer
+            function drawFallbackAvatar(now) {
+              if (live2dReady) {
+                fbCanvas.style.display = 'none';
+                return;
+              }
+              fbCanvas.style.display = 'block';
+              const dpr = Math.min(window.devicePixelRatio || 1, 2);
+              const w = fbCanvas.clientWidth || window.innerWidth || 124;
+              const h = fbCanvas.clientHeight || window.innerHeight || 176;
+              if (fbCanvas.width !== Math.round(w * dpr) || fbCanvas.height !== Math.round(h * dpr)) {
+                fbCanvas.width = Math.round(w * dpr);
+                fbCanvas.height = Math.round(h * dpr);
+              }
+              fbCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              fbCtx.clearRect(0, 0, w, h);
+
+              const t = now / 1000;
+              const bob = Math.sin(t * 2.6) * 3;
+              const cx = w * 0.5;
+              const cy = h * 0.52 + bob;
+              const r = Math.min(w * 0.34, h * 0.24);
+
+              // Orqa sochlar
+              fbCtx.fillStyle = currentModelId === 'haru' ? '#3B2820' : '#4A3531';
+              fbCtx.beginPath();
+              fbCtx.ellipse(cx, cy + r * 0.35, r * 1.18, r * 1.45, 0, 0, Math.PI * 2);
+              fbCtx.fill();
+
+              // Tana / kiyim
+              fbCtx.fillStyle = '#4B63FF';
+              fbCtx.beginPath();
+              fbCtx.roundRect(cx - r * 0.72, cy + r * 0.85, r * 1.44, r * 1.25, 14);
+              fbCtx.fill();
+
+              // Yuz
+              fbCtx.fillStyle = '#FFE4D6';
+              fbCtx.beginPath();
+              fbCtx.ellipse(cx, cy, r * 0.92, r * 0.98, 0, 0, Math.PI * 2);
+              fbCtx.fill();
+
+              // Old soch (chyolka)
+              fbCtx.fillStyle = currentModelId === 'haru' ? '#4B3329' : '#5C433E';
+              fbCtx.beginPath();
+              fbCtx.arc(cx, cy - r * 0.12, r * 0.96, Math.PI, Math.PI * 2);
+              fbCtx.fill();
+
+              // Ko'zlar
+              const eyeY = cy + r * 0.04;
+              const eyeDX = r * 0.38;
+              const ex = smoothLookX * 3;
+              const ey = smoothLookY * 2;
+              fbCtx.fillStyle = '#2B3A67';
+              if (motionState === 'sleep') {
+                fbCtx.strokeStyle = '#2B3A67';
+                fbCtx.lineWidth = 2.2;
+                fbCtx.beginPath();
+                fbCtx.moveTo(cx - eyeDX - 6, eyeY); fbCtx.lineTo(cx - eyeDX + 6, eyeY);
+                fbCtx.moveTo(cx + eyeDX - 6, eyeY); fbCtx.lineTo(cx + eyeDX + 6, eyeY);
+                fbCtx.stroke();
+              } else {
+                fbCtx.beginPath();
+                fbCtx.ellipse(cx - eyeDX + ex, eyeY + ey, r * 0.14, r * 0.19, 0, 0, Math.PI * 2);
+                fbCtx.ellipse(cx + eyeDX + ex, eyeY + ey, r * 0.14, r * 0.19, 0, 0, Math.PI * 2);
+                fbCtx.fill();
+                fbCtx.fillStyle = '#FFFFFF';
+                fbCtx.beginPath();
+                fbCtx.arc(cx - eyeDX + ex - 2, eyeY + ey - 3, r * 0.05, 0, Math.PI * 2);
+                fbCtx.arc(cx + eyeDX + ex - 2, eyeY + ey - 3, r * 0.05, 0, Math.PI * 2);
+                fbCtx.fill();
+              }
+
+              // Yonoq qizarishi
+              fbCtx.fillStyle = 'rgba(255, 115, 155, 0.45)';
+              fbCtx.beginPath();
+              fbCtx.ellipse(cx - eyeDX * 1.15, eyeY + r * 0.28, r * 0.16, r * 0.09, 0, 0, Math.PI * 2);
+              fbCtx.ellipse(cx + eyeDX * 1.15, eyeY + r * 0.28, r * 0.16, r * 0.09, 0, 0, Math.PI * 2);
+              fbCtx.fill();
+
+              // Og'iz (gapirganda qimirlaydi)
+              const mouthOpen = talking ? (3 + Math.abs(Math.sin(now / 70)) * 7) : 1.5;
+              fbCtx.fillStyle = '#E05A7A';
+              fbCtx.beginPath();
+              fbCtx.ellipse(cx, cy + r * 0.46, r * 0.14, mouthOpen, 0, 0, Math.PI * 2);
+              fbCtx.fill();
+            }
+
+            let app = null;
+            let container = null;
+            let particleLayer = null;
+
+            try {
+              app = new PIXI.Application({
+                view: canvas,
+                width: 248,
+                height: 352,
+                antialias: true,
+                autoDensity: true,
+                resolution: Math.min(window.devicePixelRatio || 1, 2),
+                transparent: true,
+                backgroundAlpha: 0
+              });
+              container = new PIXI.Container();
+              particleLayer = new PIXI.Container();
+              app.stage.addChild(container);
+              app.stage.addChild(particleLayer);
+            } catch (err) {
+              reportStatus('2D Avatar rejim ✅');
+            }
 
             function fitModel() {
-              if (!model) return;
-              const w = canvas.clientWidth || window.innerWidth || 112;
-              const h = canvas.clientHeight || window.innerHeight || 162;
+              if (!model || !app) return;
+              const w = canvas.clientWidth || window.innerWidth || 124;
+              const h = canvas.clientHeight || window.innerHeight || 176;
+              if (w < 10 || h < 10) return;
+              lastW = w;
+              lastH = h;
               app.renderer.resize(w, h);
               const bounds = model.getLocalBounds();
               const rawW = Math.max(1, bounds.width);
@@ -3457,8 +3923,14 @@ jobs:
 
             async function loadModel(id) {
               currentModelId = id === 'haru' ? 'haru' : 'hiyori';
-              const path = `live2d/${currentModelId}/model3.json`;
+              if (!app || !window.PIXI || !PIXI.live2d) {
+                live2dReady = false;
+                reportStatus('2D Avatar faol ✅');
+                return;
+              }
+              const path = `[https://yuna.local/assets/live2d/$](https://yuna.local/assets/live2d/$){currentModelId}/model3.json`;
               try {
+                reportStatus('Live2D yuklanmoqda...');
                 const next = await PIXI.live2d.Live2DModel.from(path, { autoInteract: false });
                 if (model) {
                   container.removeChild(model);
@@ -3466,10 +3938,13 @@ jobs:
                 }
                 model = next;
                 container.addChild(model);
+                live2dReady = true;
                 fitModel();
                 playMotionGroup('idle');
+                reportStatus('Live2D Cubism 4 faol ✅');
               } catch (e) {
-                console.error('Model load error:', e);
+                live2dReady = false;
+                reportStatus('2D Avatar faol ✅');
               }
             }
 
@@ -3491,6 +3966,7 @@ jobs:
             }
 
             function spawnParticle(symbol, color) {
+              if (!app || !particleLayer) return;
               const txt = new PIXI.Text(symbol, {
                 fontFamily: 'sans-serif',
                 fontSize: 16,
@@ -3508,121 +3984,128 @@ jobs:
             }
 
             let nextParticleAt = 0;
-            app.ticker.add((delta) => {
-              const now = performance.now();
-              const t = now / 1000;
-              const dt = delta * 0.016;
-
-              if (now > nextParticleAt) {
-                if (emote === 'blush' && now < emoteUntil) {
-                  spawnParticle('♥', '#FF6B9D');
-                  nextParticleAt = now + 450;
-                } else if (motionState === 'sleep') {
-                  spawnParticle('Zzz', '#9BB8FF');
-                  nextParticleAt = now + 1100;
-                } else if (motionState === 'dance' || (emote === 'music' && now < emoteUntil)) {
-                  spawnParticle('♪', '#7EE8FA');
-                  nextParticleAt = now + 700;
-                }
-              }
-
-              for (let i = particles.length - 1; i >= 0; i--) {
-                const p = particles[i];
-                p.obj.y += p.vy;
-                p.obj.x += Math.sin(t * 4 + i) * 0.35;
-                p.life -= 0.016;
-                p.obj.alpha = Math.max(0, p.life);
-                if (p.life <= 0) {
-                  particleLayer.removeChild(p.obj);
-                  p.obj.destroy();
-                  particles.splice(i, 1);
-                }
-              }
-
-              if (!model || !model.internalModel || !model.internalModel.coreModel) return;
-              const core = model.internalModel.coreModel;
-
+            function step(now) {
               smoothLookX += (lookX - smoothLookX) * 0.14;
               smoothLookY += (lookY - smoothLookY) * 0.14;
+              drawFallbackAvatar(now);
 
-              blinkTimer += dt;
-              let blinkOpen = 1.0;
-              if (blinkTimer > 3.6) {
-                blinkProg += dt * 7.5;
-                blinkOpen = Math.abs(Math.cos(blinkProg * Math.PI));
-                if (blinkProg >= 1.0) {
-                  blinkTimer = 0;
-                  blinkProg = 0;
-                  blinkOpen = 1.0;
+              if (app && model) {
+                const w = canvas.clientWidth || window.innerWidth || 0;
+                const h = canvas.clientHeight || window.innerHeight || 0;
+                if (w > 10 && h > 10 && (w !== lastW || h !== lastH)) fitModel();
+
+                const t = now / 1000;
+                const dt = 0.016;
+
+                if (now > nextParticleAt) {
+                  if (emote === 'blush' && now < emoteUntil) {
+                    spawnParticle('♥', '#FF6B9D');
+                    nextParticleAt = now + 450;
+                  } else if (motionState === 'sleep') {
+                    spawnParticle('Zzz', '#9BB8FF');
+                    nextParticleAt = now + 1100;
+                  } else if (motionState === 'dance' || (emote === 'music' && now < emoteUntil)) {
+                    spawnParticle('♪', '#7EE8FA');
+                    nextParticleAt = now + 700;
+                  }
+                }
+
+                for (let i = particles.length - 1; i >= 0; i--) {
+                  const p = particles[i];
+                  p.obj.y += p.vy;
+                  p.obj.x += Math.sin(t * 4 + i) * 0.35;
+                  p.life -= 0.016;
+                  p.obj.alpha = Math.max(0, p.life);
+                  if (p.life <= 0) {
+                    particleLayer.removeChild(p.obj);
+                    p.obj.destroy();
+                    particles.splice(i, 1);
+                  }
+                }
+
+                if (model.internalModel && model.internalModel.coreModel) {
+                  const core = model.internalModel.coreModel;
+                  blinkTimer += dt;
+                  let blinkOpen = 1.0;
+                  if (blinkTimer > 3.6) {
+                    blinkProg += dt * 7.5;
+                    blinkOpen = Math.abs(Math.cos(blinkProg * Math.PI));
+                    if (blinkProg >= 1.0) {
+                      blinkTimer = 0;
+                      blinkProg = 0;
+                      blinkOpen = 1.0;
+                    }
+                  }
+
+                  let angleX = smoothLookX * 22 + Math.sin(t * 1.1) * 4;
+                  let angleY = -smoothLookY * 18 + Math.cos(t * 0.9) * 3;
+                  let angleZ = Math.sin(t * 0.8) * 3;
+                  let bodyX = smoothLookX * 6;
+                  let eyeOpen = blinkOpen;
+                  let smile = 0.0;
+                  let cheek = 0.0;
+                  let browY = 0.0;
+
+                  if (motionState === 'walk') {
+                    angleZ = Math.sin(t * 9) * 5;
+                    angleY = Math.abs(Math.sin(t * 9)) * 4;
+                  } else if (motionState === 'edge_peek') {
+                    angleZ = 16;
+                    angleX = 12;
+                  } else if (motionState === 'dance') {
+                    angleZ = Math.sin(t * 6.5) * 9;
+                    angleY = Math.sin(t * 13) * 5;
+                    smile = 0.75;
+                  } else if (motionState === 'sleep') {
+                    eyeOpen = 0.0;
+                    angleY = -12;
+                    angleZ = 10;
+                  } else if (motionState === 'dizzy') {
+                    angleZ = Math.sin(t * 10) * 14;
+                    browY = -0.6;
+                  }
+
+                  if (now < emoteUntil) {
+                    if (emote === 'blush') {
+                      cheek = 1.0;
+                      smile = 1.0;
+                      eyeOpen = 0.15;
+                    } else if (emote === 'happy') {
+                      smile = 0.9;
+                      cheek = 0.4;
+                    } else if (emote === 'surprised') {
+                      eyeOpen = 1.25;
+                      browY = 0.8;
+                    } else if (emote === 'angry') {
+                      browY = -0.9;
+                      cheek = 0.5;
+                    }
+                  }
+
+                  const mouthOpen = talking ? (0.20 + Math.abs(Math.sin(now / 74)) * 0.78) : 0.0;
+
+                  const setP = (id, val) => {
+                    try { core.setParameterValueById(id, val); } catch (_) {}
+                  };
+                  setP('ParamAngleX', angleX);
+                  setP('ParamAngleY', angleY);
+                  setP('ParamAngleZ', angleZ);
+                  setP('ParamBodyAngleX', bodyX);
+                  setP('ParamEyeBallX', smoothLookX);
+                  setP('ParamEyeBallY', -smoothLookY);
+                  setP('ParamEyeLOpen', eyeOpen);
+                  setP('ParamEyeROpen', eyeOpen);
+                  setP('ParamEyeLSmile', smile);
+                  setP('ParamEyeRSmile', smile);
+                  setP('ParamCheek', cheek);
+                  setP('ParamBrowLY', browY);
+                  setP('ParamBrowRY', browY);
+                  setP('ParamMouthOpenY', mouthOpen);
+                  setP('ParamBreath', (Math.sin(t * 2.4) + 1) * 0.5);
                 }
               }
-
-              let angleX = smoothLookX * 22 + Math.sin(t * 1.1) * 4;
-              let angleY = -smoothLookY * 18 + Math.cos(t * 0.9) * 3;
-              let angleZ = Math.sin(t * 0.8) * 3;
-              let bodyX = smoothLookX * 6;
-              let eyeOpen = blinkOpen;
-              let smile = 0.0;
-              let cheek = 0.0;
-              let browY = 0.0;
-
-              if (motionState === 'walk') {
-                angleZ = Math.sin(t * 9) * 5;
-                angleY = Math.abs(Math.sin(t * 9)) * 4;
-              } else if (motionState === 'edge_peek') {
-                angleZ = 16;
-                angleX = 12;
-              } else if (motionState === 'dance') {
-                angleZ = Math.sin(t * 6.5) * 9;
-                angleY = Math.sin(t * 13) * 5;
-                smile = 0.75;
-              } else if (motionState === 'sleep') {
-                eyeOpen = 0.0;
-                angleY = -12;
-                angleZ = 10;
-              } else if (motionState === 'dizzy') {
-                angleZ = Math.sin(t * 10) * 14;
-                browY = -0.6;
-              }
-
-              if (now < emoteUntil) {
-                if (emote === 'blush') {
-                  cheek = 1.0;
-                  smile = 1.0;
-                  eyeOpen = 0.15;
-                } else if (emote === 'happy') {
-                  smile = 0.9;
-                  cheek = 0.4;
-                } else if (emote === 'surprised') {
-                  eyeOpen = 1.25;
-                  browY = 0.8;
-                } else if (emote === 'angry') {
-                  browY = -0.9;
-                  cheek = 0.5;
-                }
-              }
-
-              const mouthOpen = talking ? (0.20 + Math.abs(Math.sin(now / 74)) * 0.78) : 0.0;
-
-              const setP = (id, val) => {
-                try { core.setParameterValueById(id, val); } catch (_) {}
-              };
-              setP('ParamAngleX', angleX);
-              setP('ParamAngleY', angleY);
-              setP('ParamAngleZ', angleZ);
-              setP('ParamBodyAngleX', bodyX);
-              setP('ParamEyeBallX', smoothLookX);
-              setP('ParamEyeBallY', -smoothLookY);
-              setP('ParamEyeLOpen', eyeOpen);
-              setP('ParamEyeROpen', eyeOpen);
-              setP('ParamEyeLSmile', smile);
-              setP('ParamEyeRSmile', smile);
-              setP('ParamCheek', cheek);
-              setP('ParamBrowLY', browY);
-              setP('ParamBrowRY', browY);
-              setP('ParamMouthOpenY', mouthOpen);
-              setP('ParamBreath', (Math.sin(t * 2.4) + 1) * 0.5);
-            });
+              requestAnimationFrame(step);
+            }
 
             window.YunaStage = {
               setMotion(s) {
@@ -3645,6 +4128,7 @@ jobs:
               }
             };
 
+            requestAnimationFrame(step);
             loadModel(currentModelId);
           })();
           </script>
@@ -3665,6 +4149,6 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Yuna-Live2D-OS-v3.6.1-APK
+          name: Yuna-Live2D-OS-v3.7.0-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
